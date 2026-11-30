@@ -2,3 +2,6 @@
 # 仓库默认 core.autocrlf=true，若不固定，Windows 检出会变成 CRLF，
 # 不同机器上编译产物可能不一致。
 app/src/main/baseline-prof.txt text eol=lf
+
+# CNB 流水线脚本由 sh 执行：CRLF 会让 shebang 带 \r、set -e 与 heredoc 失效。
+.cnb/scripts/*.sh text eol=lf
