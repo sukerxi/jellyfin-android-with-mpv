@@ -3,6 +3,9 @@ package org.jellyfin.mobile
 import android.app.Application
 import android.os.StrictMode
 import android.webkit.WebView
+import coil3.ImageLoader
+import coil3.PlatformContext
+import coil3.SingletonImageLoader
 import org.jellyfin.mobile.app.AppPreferences
 import org.jellyfin.mobile.app.apiModule
 import org.jellyfin.mobile.app.applicationModule
@@ -18,16 +21,27 @@ import org.koin.core.context.startKoin
 import timber.log.Timber
 
 @Suppress("unused")
-class JellyfinApplication : Application(), KoinComponent {
+class JellyfinApplication : Application(), KoinComponent, SingletonImageLoader.Factory {
     /**
      * Singletons that are expensive to build and would otherwise be constructed
      * lazily on the main thread during the first playback setup: [AppPreferences]
      * reads its DataStore snapshot from disk, [DeviceProfileBuilder] scans the
-     * device's media codecs. Both are resolved on the prewarm thread below, never
-     * here.
+     * device's media codecs, [imageLoader] opens the image disk cache. All are
+     * resolved on the prewarm thread below, never here.
      */
     private val appPreferences: AppPreferences by inject()
     private val deviceProfileBuilder: DeviceProfileBuilder by inject()
+    private val imageLoader: ImageLoader by inject()
+
+    /**
+     * 全应用共用一个 Coil ImageLoader。
+     *
+     * 不实现这个接口时会出现两份：Compose 的 `AsyncImage` 走 Coil 自己的默认单例，
+     * 而播放器通知、trickplay 走 Koin 里那份 —— 两套内存缓存（各占 25% 可用内存）
+     * 和两套磁盘缓存，同一张海报在两个页面各解码一次。列表滚动时的 GC 压力有一半
+     * 来自这里。
+     */
+    override fun newImageLoader(context: PlatformContext): ImageLoader = imageLoader
 
     override fun onCreate() {
         super.onCreate()
@@ -70,11 +84,12 @@ class JellyfinApplication : Application(), KoinComponent {
             )
         }
         // Resolve the expensive singletons here, on a background thread, so their
-        // construction cost (disk read, codec scan) is paid during app startup
-        // instead of on the main thread while the user waits for playback to start.
+        // construction cost (disk read, codec scan, image cache open) is paid during
+        // app startup instead of on the main thread while the user waits for a frame.
         Thread {
             appPreferences
             deviceProfileBuilder
+            imageLoader
         }.apply {
             name = "app-prewarm"
             isDaemon = true

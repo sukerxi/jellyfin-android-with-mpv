@@ -16,11 +16,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.State
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
@@ -37,7 +36,11 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun HomeSkeleton(modifier: Modifier = Modifier) {
     val transition = rememberInfiniteTransition(label = "home_skeleton")
-    val alpha by transition.animateFloat(
+    // 注意这里拿到的是 State 而不是 Float：呼吸动画每帧都会变，一旦在组合里
+    // `by` 解包，整棵骨架（3 段 × 十余个灰块）就会每秒重组 60 次，而它实际
+    // 只改了一个 alpha。把读取推迟到 graphicsLayer 的绘制块里，重组和布局都
+    // 不再发生，只有绘制层被标记为脏。
+    val alpha = transition.animateFloat(
         initialValue = 0.35f,
         targetValue = 0.75f,
         animationSpec = infiniteRepeatable(
@@ -58,7 +61,7 @@ fun HomeSkeleton(modifier: Modifier = Modifier) {
 
 @Composable
 private fun SkeletonSection(
-    alpha: Float,
+    alpha: State<Float>,
     cardWidth: Dp,
     cardHeight: Dp,
     count: Int,
@@ -85,7 +88,7 @@ private fun SkeletonSection(
 
 @Composable
 private fun SkeletonBlock(
-    alpha: Float,
+    alpha: State<Float>,
     modifier: Modifier = Modifier,
     corner: Dp = 6.dp,
 ) {
@@ -93,7 +96,7 @@ private fun SkeletonBlock(
         modifier = modifier
             .clip(RoundedCornerShape(corner))
             .background(MaterialTheme.colorScheme.surfaceVariant)
-            // graphicsLayer 改 alpha 不触发重组/重新布局，只改绘制层。
-            .graphicsLayer { this.alpha = alpha },
+            // alpha 在绘制阶段读取：动画只让这一层重画，不触发重组/重新布局。
+            .graphicsLayer { this.alpha = alpha.value },
     )
 }

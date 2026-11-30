@@ -77,7 +77,7 @@ fun MediaGrid(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        items(items = items, key = { it.id }) { item ->
+        items(items = items, key = { it.id }, contentType = { "media_card" }) { item ->
             // 单元格宽度由列数决定，只有在这里量得出来 —— 图片要按这个宽度请求，
             // 否则 3 列屏会拉一张 4 列尺寸的图，滚动时解码开销白付。
             BoxWithConstraints {

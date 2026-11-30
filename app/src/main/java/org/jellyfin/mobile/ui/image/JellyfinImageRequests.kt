@@ -20,10 +20,13 @@ import java.util.UUID
 /**
  * 拼 Jellyfin 图片请求。
  *
- * 两个点必须在这里统一，否则每个页面都会踩一遍：
+ * 三个点必须在这里统一，否则每个页面都会踩一遍：
  * - 图片接口要认证头，Coil 直接拿 URL 会 401；
  * - 尺寸要按屏上的实际像素要（服务端缩放），拿原图放进 132dp 的卡片里，一张海报
- *   就能吃掉几 MB 内存，滚动时还会反复触发 GC。
+ *   就能吃掉几 MB 内存，滚动时还会反复触发 GC；
+ * - 淡入时长默认 0：列表滚动时一张接一张地出现，每张都带 100ms 的 alpha 动画意味着
+ *   十几层同时在混合，是滚动掉帧的常见来源。占位色块已经在位，直接出现不会闪。
+ *   只有详情页那种"一屏一张"的大图才值得淡入。
  */
 class JellyfinImageRequests(private val apiClient: ApiClient) {
     fun item(
@@ -34,6 +37,7 @@ class JellyfinImageRequests(private val apiClient: ApiClient) {
         widthPx: Int,
         heightPx: Int,
         quality: Int = 90,
+        crossfadeMillis: Int = 0,
     ): ImageRequest = ImageRequest.Builder(context)
         .data(
             apiClient.imageApi.getItemImageUrl(
@@ -47,7 +51,7 @@ class JellyfinImageRequests(private val apiClient: ApiClient) {
         )
         .httpHeaders(apiClient.authorizationHeaders())
         .size(widthPx, heightPx)
-        .crossfade(true)
+        .apply { if (crossfadeMillis > 0) crossfade(crossfadeMillis) }
         .build()
 
     /**
@@ -63,7 +67,6 @@ class JellyfinImageRequests(private val apiClient: ApiClient) {
         .data(apiClient.imageApi.getUserImageUrl(userId, tag))
         .httpHeaders(apiClient.authorizationHeaders())
         .size(sizePx, sizePx)
-        .crossfade(true)
         .build()
 
     private fun ApiClient.authorizationHeaders(): NetworkHeaders = NetworkHeaders.Builder()
@@ -83,6 +86,9 @@ class JellyfinImageRequests(private val apiClient: ApiClient) {
 /**
  * 按屏上尺寸生成图片请求。tag 为空（条目确实没有图）时返回 null，调用方画占位色块，
  * 不要退化成"请求一个必然 404 的地址"。
+ *
+ * [crossfadeMillis] 默认 0（不淡入）：列表/网格里同时出现很多张图，逐张淡入是白付的
+ * 混合开销。只有详情页那种单张大图适合传一个正数。
  */
 @Composable
 fun rememberJellyfinImage(
@@ -91,6 +97,7 @@ fun rememberJellyfinImage(
     tag: String?,
     width: Dp,
     height: Dp,
+    crossfadeMillis: Int = 0,
 ): ImageRequest? {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -98,7 +105,7 @@ fun rememberJellyfinImage(
     if (tag == null) return null
     val widthPx = with(density) { width.roundToPx() }
     val heightPx = with(density) { height.roundToPx() }
-    return remember(itemId, imageType, tag, widthPx, heightPx) {
+    return remember(itemId, imageType, tag, widthPx, heightPx, crossfadeMillis) {
         requests.item(
             context = context,
             itemId = itemId,
@@ -106,6 +113,7 @@ fun rememberJellyfinImage(
             tag = tag,
             widthPx = widthPx,
             heightPx = heightPx,
+            crossfadeMillis = crossfadeMillis,
         )
     }
 }

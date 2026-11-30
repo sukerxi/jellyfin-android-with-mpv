@@ -104,7 +104,7 @@ fun HomeScreen(
                         ) {
                             sections.forEach { section ->
                                 when (section) {
-                                    HomeSection.LIBRARIES -> item(key = "libraries") {
+                                    HomeSection.LIBRARIES -> item(key = "libraries", contentType = "libraries") {
                                         LibraryRow(
                                             title = stringResource(R.string.browse_my_media),
                                             libraries = content.libraries,
@@ -112,7 +112,7 @@ fun HomeScreen(
                                         )
                                     }
 
-                                    HomeSection.RESUME -> item(key = "resume") {
+                                    HomeSection.RESUME -> item(key = "resume", contentType = "media_row") {
                                         val title = stringResource(R.string.browse_continue_watching)
                                         MediaRow(
                                             title = title,
@@ -122,7 +122,7 @@ fun HomeScreen(
                                         )
                                     }
 
-                                    HomeSection.NEXT_UP -> item(key = "next_up") {
+                                    HomeSection.NEXT_UP -> item(key = "next_up", contentType = "media_row") {
                                         val title = stringResource(R.string.browse_next_up)
                                         MediaRow(
                                             title = title,
@@ -135,6 +135,7 @@ fun HomeScreen(
                                     HomeSection.LATEST -> items(
                                         items = content.latest,
                                         key = { it.library.id },
+                                        contentType = { "media_row" },
                                     ) { latestSection ->
                                         MediaRow(
                                             title = latestSection.library.name,

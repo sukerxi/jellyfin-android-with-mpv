@@ -46,6 +46,10 @@ import org.jellyfin.mobile.ui.image.rememberJellyfinImage
 import org.jellyfin.sdk.model.api.ImageType
 
 private val CardCorner = RoundedCornerShape(10.dp)
+
+/** Lazy 列表的复用类型：卡片和库卡片的结构不同，别让它们互相复用槽位。 */
+private const val MEDIA_CARD_TYPE = "media_card"
+private const val LIBRARY_CARD_TYPE = "library_card"
 private val PosterWidth = 132.dp
 private val ThumbWidth = 208.dp
 
@@ -81,7 +85,7 @@ fun MediaCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(aspect)
-                .clip(CardCorner)
+                // 外层 Column 已经按圆角裁过整张卡，这里再裁一次只是多一个渲染层。
                 .background(MaterialTheme.colorScheme.surfaceVariant),
         ) {
             val request = rememberJellyfinImage(
@@ -184,7 +188,6 @@ fun LibraryCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
-                .clip(CardCorner)
                 .background(MaterialTheme.colorScheme.surfaceVariant),
             contentAlignment = Alignment.Center,
         ) {
@@ -265,7 +268,7 @@ fun MediaRow(
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            items(items = items, key = { it.id }) { item ->
+            items(items = items, key = { it.id }, contentType = { MEDIA_CARD_TYPE }) { item ->
                 MediaCard(item = item, onClick = { onItemClick(item) })
             }
         }
@@ -286,7 +289,7 @@ fun LibraryRow(
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            items(items = libraries, key = { it.id }) { library ->
+            items(items = libraries, key = { it.id }, contentType = { LIBRARY_CARD_TYPE }) { library ->
                 LibraryCard(library = library, onClick = { onLibraryClick(library) })
             }
         }

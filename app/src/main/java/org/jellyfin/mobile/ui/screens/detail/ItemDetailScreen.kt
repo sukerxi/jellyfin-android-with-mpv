@@ -247,6 +247,8 @@ private fun Backdrop(detail: ItemDetail) {
             tag = detail.backdropTag,
             width = maxWidth,
             height = imageHeight,
+            // 整页只有这一张图，淡入让它和背景色之间不出现硬切；列表里的缩略图不做。
+            crossfadeMillis = 150,
         )
         if (request != null) {
             AsyncImage(
