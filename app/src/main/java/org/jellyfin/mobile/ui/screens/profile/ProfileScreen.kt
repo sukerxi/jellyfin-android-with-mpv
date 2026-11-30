@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
@@ -57,6 +58,7 @@ import org.jellyfin.mobile.ui.image.rememberJellyfinUserImage
 @Composable
 fun ProfileScreen(
     serverHostname: String,
+    onOpenFavorites: () -> Unit,
     onOpenDownloads: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenWebInterface: () -> Unit,
@@ -87,6 +89,13 @@ fun ProfileScreen(
             item(key = "entries") {
                 Column {
                     HorizontalDivider()
+                    // 收藏放在第一位：它是"我自己挑的内容"，比下载和设置更像这个页面的
+                    // 主体，也解释了为什么这一页要有列表而不只是一个设置入口。
+                    ProfileEntry(
+                        icon = Icons.Outlined.FavoriteBorder,
+                        title = stringResource(R.string.browse_favorites),
+                        onClick = onOpenFavorites,
+                    )
                     ProfileEntry(
                         icon = Icons.Outlined.Download,
                         title = stringResource(R.string.browse_downloads),

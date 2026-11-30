@@ -14,35 +14,39 @@ import org.koin.core.component.inject
 import timber.log.Timber
 
 /**
- * 首页横向行的"全部"页数据源。
+ * 可分页条目列表的种类。
  *
- * 只有两类：继续观看、接下来。剧库的"最近添加"没有 `startIndex`（服务端接口只给
- * `limit`），翻页无从谈起，所以那一行的"全部"直接进媒体库网格，不在这里。
+ * 继续观看、接下来来自首页的行；收藏来自「我的」—— 三者都是"一个平铺的条目网格"，
+ * 差别只在数据源，所以共用同一个页面和状态机。
+ *
+ * 剧库的"最近添加"不在这里：`/Latest` 只接受 `limit`，翻页无从谈起，那一行的
+ * "全部"直接进媒体库网格。
  */
-enum class MoreKind {
+enum class ItemListKind {
     RESUME,
     NEXT_UP,
+    FAVORITES,
     ;
 
     companion object {
-        fun fromName(name: String?): MoreKind? = entries.firstOrNull { it.name == name }
+        fun fromName(name: String?): ItemListKind? = entries.firstOrNull { it.name == name }
     }
 }
 
-class MoreItemsViewModel : ViewModel(), KoinComponent {
+class ItemListViewModel : ViewModel(), KoinComponent {
     private val repository: ItemRepository by inject()
 
     private val _state = MutableStateFlow<BrowseUiState>(BrowseUiState.Loading)
     val state: StateFlow<BrowseUiState> = _state.asStateFlow()
 
-    private var kind: MoreKind? = null
+    private var kind: ItemListKind? = null
     private var loadedCount = 0
     private var inFlight = false
 
     /** 重载代数：翻页途中换了 kind 时，旧响应直接丢弃。 */
     private var generation = 0
 
-    fun load(kind: MoreKind) {
+    fun load(kind: ItemListKind) {
         if (this.kind == kind && _state.value is BrowseUiState.Content) return
         this.kind = kind
         reload()
@@ -75,6 +79,41 @@ class MoreItemsViewModel : ViewModel(), KoinComponent {
                 inFlight = false
                 Timber.e(e, "Failed to load $kind")
                 _state.value = BrowseUiState.Error
+            }
+        }
+    }
+
+    /**
+     * 从详情页返回时重拉第一页。
+     *
+     * 收藏页尤其需要：详情页可以取消收藏，不重拉的话刚取消的条目还留在"我的收藏"里。
+     * 重拉会重置分页偏移 —— 列表内容变了，旧的 loadedCount 不再对应同一条目。
+     */
+    fun refreshSilently() {
+        val kind = kind ?: return
+        if (_state.value !is BrowseUiState.Content) return
+        val gen = generation
+        inFlight = true
+        viewModelScope.launch {
+            try {
+                val page = fetch(kind, startIndex = 0)
+                if (gen != generation) return@launch
+                loadedCount = page.items.size
+                inFlight = false
+                _state.value = BrowseUiState.Content(
+                    BrowseContent(
+                        items = page.items,
+                        totalCount = page.totalCount,
+                        loadingMore = false,
+                        endReached = page.items.isEmpty() || loadedCount >= page.totalCount,
+                    ),
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (gen != generation) return@launch
+                inFlight = false
+                Timber.w(e, "Silent refresh of $kind failed")
             }
         }
     }
@@ -114,9 +153,10 @@ class MoreItemsViewModel : ViewModel(), KoinComponent {
         }
     }
 
-    private suspend fun fetch(kind: MoreKind, startIndex: Int): ItemPage = when (kind) {
-        MoreKind.RESUME -> repository.getResumePage(startIndex = startIndex, limit = PAGE_SIZE)
-        MoreKind.NEXT_UP -> repository.getNextUpPage(startIndex = startIndex, limit = PAGE_SIZE)
+    private suspend fun fetch(kind: ItemListKind, startIndex: Int): ItemPage = when (kind) {
+        ItemListKind.RESUME -> repository.getResumePage(startIndex = startIndex, limit = PAGE_SIZE)
+        ItemListKind.NEXT_UP -> repository.getNextUpPage(startIndex = startIndex, limit = PAGE_SIZE)
+        ItemListKind.FAVORITES -> repository.getFavoritesPage(startIndex = startIndex, limit = PAGE_SIZE)
     }
 
     private companion object {

@@ -14,6 +14,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import org.jellyfin.mobile.R
@@ -24,21 +26,23 @@ import org.jellyfin.mobile.ui.components.MediaGrid
 import java.util.UUID
 
 /**
- * 首页横向行的"全部"页。
+ * 一个平铺的条目网格：首页横向行的"全部"（继续观看 / 接下来）、以及「我的收藏」。
  *
- * 标题由调用方给（路由参数）：这里是"继续观看"还是"接下来"取决于从哪一行进来，
- * 拿枚举再反查文案等于把同一个字符串维护两遍。
+ * 标题由调用方给：首页那两行沿用行标题，收藏页给固定文案 —— 拿枚举再反查文案
+ * 等于把同一个字符串维护两遍。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MoreItemsScreen(
-    kind: MoreKind,
+fun ItemListScreen(
+    kind: ItemListKind,
     title: String,
     onBack: () -> Unit,
     onItemClick: (UUID) -> Unit,
-    viewModel: MoreItemsViewModel = viewModel(),
+    viewModel: ItemListViewModel = viewModel(),
 ) {
     LaunchedEffect(kind) { viewModel.load(kind) }
+    // 从详情页返回时刷新：那边可以取消收藏 / 改已看，列表不重拉就会留着已经变了的条目。
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refreshSilently() }
     val state by viewModel.state.collectAsStateWithLifecycle()
 
     Scaffold(

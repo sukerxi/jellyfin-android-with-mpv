@@ -115,6 +115,35 @@ class ItemRepository(
     }
 
     /**
+     * 收藏列表。
+     *
+     * SDK 1.8 的 `UserLibraryApi` 只有"标记/取消标记"，没有列表接口，列表走
+     * `Items?isFavorite=true`。类型集和搜索一致：单集也能被收藏，把它排除掉会让
+     * "我明明收藏了"变成找不到。
+     */
+    suspend fun getFavoritesPage(startIndex: Int, limit: Int): ItemPage = withContext(Dispatchers.IO) {
+        val result = apiClient.itemsApi.getItems(
+            GetItemsRequest(
+                userId = requireUserId(),
+                recursive = true,
+                isFavorite = true,
+                includeItemTypes = searchableTypes,
+                sortBy = listOf(ItemSortBy.SORT_NAME),
+                fields = emptySet(),
+                startIndex = startIndex,
+                limit = limit,
+                enableUserData = true,
+                imageTypeLimit = 1,
+                enableImageTypes = cardImageTypes,
+            ),
+        ).content
+        ItemPage(
+            items = result.items.orEmpty().map(BaseItemDto::toCard),
+            totalCount = result.totalRecordCount,
+        )
+    }
+
+    /**
      * 收藏 / 取消收藏。
      *
      * 走 `/UserFavoriteItems/{itemId}`：一次只影响一个条目，返回的 UserItemDataDto 里

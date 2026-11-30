@@ -23,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -33,6 +34,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import org.jellyfin.mobile.MainViewModel
+import org.jellyfin.mobile.R
 import org.jellyfin.mobile.ServerState
 import org.jellyfin.mobile.UserState
 import org.jellyfin.mobile.app.AppPreferences
@@ -41,8 +43,8 @@ import org.jellyfin.mobile.data.item.LibraryView
 import org.jellyfin.mobile.events.ActivityEventHandler
 import org.jellyfin.mobile.events.NavigationEvent
 import org.jellyfin.mobile.ui.components.AppSnackbarHost
-import org.jellyfin.mobile.ui.screens.browse.MoreItemsScreen
-import org.jellyfin.mobile.ui.screens.browse.MoreKind
+import org.jellyfin.mobile.ui.screens.browse.ItemListScreen
+import org.jellyfin.mobile.ui.screens.browse.ItemListKind
 import org.jellyfin.mobile.ui.screens.connect.ConnectScreen
 import org.jellyfin.mobile.ui.screens.detail.ItemDetailScreen
 import org.jellyfin.mobile.ui.screens.downloads.DownloadsScreen
@@ -74,13 +76,14 @@ object Routes {
     const val ITEM_DETAIL = "item/{itemId}"
     const val LIBRARY = "library/{libraryId}?title={title}&collectionType={collectionType}"
     const val MORE = "more/{kind}?title={title}"
+    const val FAVORITES = "favorites"
     const val SEARCH = "search"
     const val PROFILE = "profile"
 
     fun itemDetail(itemId: UUID): String = "item/$itemId"
 
     /** "全部"页只需要知道翻哪种列表，标题沿用入口那一行，避免两处各写一份文案。 */
-    fun more(kind: MoreKind, title: String): String =
+    fun more(kind: ItemListKind, title: String): String =
         "more/${kind.name}?title=${Uri.encode(title)}"
 
     /**
@@ -381,8 +384,8 @@ fun JellyfinNavHost(
                     ),
                 ) { entry ->
                     // 解析不出 kind（手工拼的深链）就当作没有这个页面，不留一张空网格。
-                    MoreKind.fromName(entry.arguments?.getString("kind"))?.let { kind ->
-                        MoreItemsScreen(
+                    ItemListKind.fromName(entry.arguments?.getString("kind"))?.let { kind ->
+                        ItemListScreen(
                             kind = kind,
                             title = entry.arguments?.getString("title").orEmpty(),
                             onBack = { navController.popBackStack() },
@@ -398,11 +401,21 @@ fun JellyfinNavHost(
                 composable(Routes.PROFILE) {
                     ProfileScreen(
                         serverHostname = server?.hostname.orEmpty(),
+                        onOpenFavorites = { navController.navigate(Routes.FAVORITES) },
                         onOpenDownloads = { navController.navigate(Routes.DOWNLOADS) },
                         onOpenSettings = { navController.navigate(Routes.SETTINGS) },
                         // 兼容模式：挂载 WebView 并把栈顶切到 web 空壳目的地。
                         onOpenWebInterface = { navController.navigate(Routes.WEB) },
                         onSignOut = mainViewModel::logout,
+                    )
+                }
+                // 收藏不挂在 more 路由下：它没有"入口行标题"可沿用，标题是固定的。
+                composable(Routes.FAVORITES) {
+                    ItemListScreen(
+                        kind = ItemListKind.FAVORITES,
+                        title = stringResource(R.string.browse_favorites),
+                        onBack = { navController.popBackStack() },
+                        onItemClick = { itemId -> navController.navigate(Routes.itemDetail(itemId)) },
                     )
                 }
                 composable(

@@ -515,6 +515,7 @@
 
     <!-- Detail actions -->
     <string name="browse_favorite">Add to favorites</string>
+    <string name="browse_favorites">Favorites</string>
     <string name="browse_unfavorite">Remove from favorites</string>
     <string name="browse_mark_played">Mark as played</string>
     <string name="browse_mark_unplayed">Mark as unplayed</string>

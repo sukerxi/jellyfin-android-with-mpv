@@ -25,7 +25,7 @@ import org.jellyfin.mobile.ui.components.BrowseError
 import org.jellyfin.mobile.ui.components.BrowseLoading
 import org.jellyfin.mobile.ui.components.LibraryRow
 import org.jellyfin.mobile.ui.components.MediaRow
-import org.jellyfin.mobile.ui.screens.browse.MoreKind
+import org.jellyfin.mobile.ui.screens.browse.ItemListKind
 import java.util.UUID
 
 /**
@@ -39,7 +39,7 @@ import java.util.UUID
 fun HomeScreen(
     onItemClick: (UUID) -> Unit,
     onLibraryClick: (LibraryView) -> Unit,
-    onOpenMore: (MoreKind, String) -> Unit,
+    onOpenMore: (ItemListKind, String) -> Unit,
     viewModel: HomeViewModel = viewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -82,7 +82,7 @@ fun HomeScreen(
                                 title = title,
                                 items = content.resume,
                                 onItemClick = { onItemClick(it.id) },
-                                onMoreClick = { onOpenMore(MoreKind.RESUME, title) },
+                                onMoreClick = { onOpenMore(ItemListKind.RESUME, title) },
                             )
                         }
                         item(key = "next_up") {
@@ -91,7 +91,7 @@ fun HomeScreen(
                                 title = title,
                                 items = content.nextUp,
                                 onItemClick = { onItemClick(it.id) },
-                                onMoreClick = { onOpenMore(MoreKind.NEXT_UP, title) },
+                                onMoreClick = { onOpenMore(ItemListKind.NEXT_UP, title) },
                             )
                         }
                         // "我的媒体"放在推荐行之后：有续播的人先看到续播，

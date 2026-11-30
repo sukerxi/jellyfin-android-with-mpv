@@ -485,6 +485,7 @@
 
     <!-- 详情页操作 -->
     <string name="browse_favorite">收藏</string>
+    <string name="browse_favorites">我的收藏</string>
     <string name="browse_unfavorite">取消收藏</string>
     <string name="browse_mark_played">标记为已看</string>
     <string name="browse_mark_unplayed">标记为未看</string>
