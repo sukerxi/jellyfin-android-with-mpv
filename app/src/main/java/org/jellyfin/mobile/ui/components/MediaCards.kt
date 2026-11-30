@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -13,25 +14,31 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import org.jellyfin.mobile.R
 import org.jellyfin.mobile.data.item.ArtworkShape
 import org.jellyfin.mobile.data.item.LibraryView
 import org.jellyfin.mobile.data.item.MediaCardItem
@@ -107,6 +114,25 @@ fun MediaCard(
                             .fillMaxWidth(fraction)
                             .fillMaxHeight()
                             .background(MaterialTheme.colorScheme.primary),
+                    )
+                }
+            }
+            // 已看角标。没有它，"看过的"和"没看过的"在网格里长得完全一样，只能靠点进
+            // 详情页确认 —— 而详情页的"标记已看"又正是会改变这个状态的地方。
+            if (item.played) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                        .size(20.dp)
+                        .background(Color.Black.copy(alpha = 0.55f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Check,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(13.dp),
                     )
                 }
             }
@@ -197,12 +223,31 @@ fun LibraryCard(
 fun SectionTitle(
     text: String,
     modifier: Modifier = Modifier,
+    onMoreClick: (() -> Unit)? = null,
 ) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.titleMedium,
-        modifier = modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 10.dp),
-    )
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 8.dp, top = 20.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.weight(1f),
+        )
+        // 只有横向列表需要"全部"：一屏只能露 3~4 张，装不下就得有出口。
+        // 没有这个回调时不留空白，标题照常左对齐。
+        if (onMoreClick != null) {
+            TextButton(
+                onClick = onMoreClick,
+                contentPadding = PaddingValues(horizontal = 8.dp),
+                modifier = Modifier.height(32.dp),
+            ) {
+                Text(text = stringResource(R.string.browse_see_all))
+            }
+        }
+    }
 }
 
 @Composable
@@ -211,10 +256,11 @@ fun MediaRow(
     items: List<MediaCardItem>,
     onItemClick: (MediaCardItem) -> Unit,
     modifier: Modifier = Modifier,
+    onMoreClick: (() -> Unit)? = null,
 ) {
     if (items.isEmpty()) return
     Column(modifier = modifier.fillMaxWidth()) {
-        SectionTitle(text = title)
+        SectionTitle(text = title, onMoreClick = onMoreClick)
         LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),

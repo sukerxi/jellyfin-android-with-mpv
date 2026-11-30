@@ -3,6 +3,7 @@ package org.jellyfin.mobile.ui.screens.home
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -52,12 +53,16 @@ class HomeViewModel : ViewModel(), KoinComponent {
     private val _state = MutableStateFlow<HomeUiState>(HomeUiState.Loading)
     val state: StateFlow<HomeUiState> = _state.asStateFlow()
 
+    /** 正在进行的加载。静默刷新要能取消它，否则两次结果会互相覆盖。 */
+    private var loadJob: Job? = null
+
     init {
         refresh()
     }
 
     fun refresh() {
-        viewModelScope.launch {
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
             _state.value = HomeUiState.Loading
             try {
                 _state.value = HomeUiState.Content(loadContent())
@@ -66,6 +71,28 @@ class HomeViewModel : ViewModel(), KoinComponent {
             } catch (e: Exception) {
                 Timber.e(e, "Failed to load home")
                 _state.value = HomeUiState.Error
+            }
+        }
+    }
+
+    /**
+     * 回到首页时刷新（从详情/播放器返回）。
+     *
+     * 与 [refresh] 的区别是不切 Loading：首页已经在屏幕上，为了"继续观看"那一行
+     * 的新进度把整页清空再重建，比显示一行旧数据更糟。失败也不改状态 —— 旧内容
+     * 仍然可点，下一次回来会再试。
+     */
+    fun refreshSilently() {
+        // 首次加载还没结束，或停在错误态：交给 refresh() 的既有流程，不并发两份请求。
+        if (_state.value !is HomeUiState.Content) return
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
+            try {
+                _state.value = HomeUiState.Content(loadContent())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.w(e, "Silent home refresh failed, keeping previous content")
             }
         }
     }

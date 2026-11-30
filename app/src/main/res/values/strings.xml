@@ -513,6 +513,15 @@
     <string name="browse_search_prompt">Type at least two characters to search</string>
     <string name="browse_clear">Clear</string>
 
+    <!-- Detail actions -->
+    <string name="browse_favorite">Add to favorites</string>
+    <string name="browse_unfavorite">Remove from favorites</string>
+    <string name="browse_mark_played">Mark as played</string>
+    <string name="browse_mark_unplayed">Mark as unplayed</string>
+    <string name="browse_play_from_start">Play from start</string>
+    <string name="browse_action_failed">Couldn\'t update this item</string>
+    <string name="browse_see_all">See all</string>
+
     <!-- Bottom navigation and profile -->
     <string name="nav_home">Home</string>
     <string name="nav_search">Search</string>

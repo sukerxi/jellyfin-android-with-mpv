@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -25,13 +26,19 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -54,7 +61,9 @@ import org.jellyfin.mobile.data.item.SeasonSummary
 import org.jellyfin.mobile.ui.components.BrowseError
 import org.jellyfin.mobile.ui.components.BrowseLoading
 import org.jellyfin.mobile.ui.components.SectionTitle
+import org.jellyfin.mobile.ui.components.SnackbarController
 import org.jellyfin.mobile.ui.image.rememberJellyfinImage
+import org.jellyfin.mobile.utils.koinInject
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.ImageType
 import java.util.UUID
@@ -63,10 +72,30 @@ import java.util.UUID
 fun ItemDetailScreen(
     itemId: UUID,
     onBack: () -> Unit,
+    /**
+     * 每次播放器关闭都会变。播放器是盖在详情页上的浮层，不改变路由，所以详情页
+     * 拿不到"回到前台"的生命周期回调，只能靠这个计数知道该重新拉一次。
+     */
+    playbackRefreshTick: Int = 0,
     viewModel: ItemDetailViewModel = viewModel(),
 ) {
     LaunchedEffect(itemId) { viewModel.load(itemId) }
+    LaunchedEffect(playbackRefreshTick) {
+        if (playbackRefreshTick > 0) viewModel.refreshSilently()
+    }
     val state by viewModel.state.collectAsStateWithLifecycle()
+
+    // 收藏/已看是乐观更新：失败时 ViewModel 已经把状态翻回去了，这里只负责说明
+    // "为什么按钮又弹回来了"。
+    val snackbarController: SnackbarController = koinInject()
+    val actionFailedMessage = stringResource(R.string.browse_action_failed)
+    LaunchedEffect(viewModel) {
+        viewModel.events.collect { event ->
+            when (event) {
+                DetailEvent.ActionFailed -> snackbarController.show(actionFailedMessage)
+            }
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -82,7 +111,10 @@ fun ItemDetailScreen(
 
             is DetailUiState.Content -> DetailBody(
                 content = current.content,
-                onPlay = viewModel::play,
+                onPlay = { episode -> viewModel.play(episode = episode, fromBeginning = false) },
+                onPlayFromStart = { viewModel.play(fromBeginning = true) },
+                onToggleFavorite = viewModel::toggleFavorite,
+                onTogglePlayed = viewModel::togglePlayed,
                 onSeasonSelected = viewModel::selectSeason,
             )
         }
@@ -109,6 +141,9 @@ fun ItemDetailScreen(
 private fun DetailBody(
     content: DetailContent,
     onPlay: (MediaCardItem?) -> Unit,
+    onPlayFromStart: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onTogglePlayed: () -> Unit,
     onSeasonSelected: (UUID) -> Unit,
 ) {
     val detail = content.detail
@@ -124,8 +159,13 @@ private fun DetailBody(
         item(key = "summary") {
             Summary(
                 detail = detail,
+                // 剧集（series）的续播在单集上：任一一集有进度就算"有进度"，
+                // 主按钮据此显示"继续播放"。
                 hasResume = content.episodes.any { it.resumeTicks > 0L } || detail.resumeTicks > 0L,
                 onPlay = { onPlay(null) },
+                onPlayFromStart = onPlayFromStart,
+                onToggleFavorite = onToggleFavorite,
+                onTogglePlayed = onTogglePlayed,
             )
         }
         if (content.seasons.isNotEmpty()) {
@@ -199,6 +239,9 @@ private fun Summary(
     detail: ItemDetail,
     hasResume: Boolean,
     onPlay: () -> Unit,
+    onPlayFromStart: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onTogglePlayed: () -> Unit,
 ) {
     Column(modifier = Modifier.padding(horizontal = 16.dp)) {
         Text(
@@ -226,19 +269,61 @@ private fun Summary(
         }
 
         Spacer(modifier = Modifier.height(16.dp))
-        Button(
-            onClick = onPlay,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp),
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Icon(imageVector = Icons.Filled.PlayArrow, contentDescription = null)
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = stringResource(
-                    if (hasResume) R.string.browse_resume else R.string.browse_play,
-                ),
-            )
+            Button(
+                onClick = onPlay,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp),
+            ) {
+                Icon(imageVector = Icons.Filled.PlayArrow, contentDescription = null)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = stringResource(
+                        if (hasResume) R.string.browse_resume else R.string.browse_play,
+                    ),
+                )
+            }
+            // 收藏/已看的图标本身就是状态（实心 = 已收藏/已看）。不再加文字：主操作
+            // 只有一个"播放"，旁边并排三个同宽的按钮会把主次抹平。
+            FilledTonalIconButton(
+                onClick = onToggleFavorite,
+                modifier = Modifier.size(48.dp),
+            ) {
+                Icon(
+                    imageVector = if (detail.favorite) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                    contentDescription = stringResource(
+                        if (detail.favorite) R.string.browse_unfavorite else R.string.browse_favorite,
+                    ),
+                )
+            }
+            FilledTonalIconButton(
+                onClick = onTogglePlayed,
+                modifier = Modifier.size(48.dp),
+            ) {
+                Icon(
+                    imageVector = if (detail.played) Icons.Filled.CheckCircle else Icons.Outlined.CheckCircle,
+                    contentDescription = stringResource(
+                        if (detail.played) R.string.browse_mark_unplayed else R.string.browse_mark_played,
+                    ),
+                )
+            }
+        }
+
+        // 「从头播放」只在真有进度、且这个条目自己能播时出现：没有进度时主按钮
+        // 本来就是从头播，多摆一个同义按钮只会让人以为两者不同；剧集（series）
+        // 本身没有可播的流，从头播要先选一集，交给主按钮的选集逻辑。
+        if (hasResume && detail.type != BaseItemKind.SERIES && detail.type != BaseItemKind.SEASON) {
+            TextButton(
+                onClick = onPlayFromStart,
+                contentPadding = PaddingValues(horizontal = 8.dp),
+            ) {
+                Text(text = stringResource(R.string.browse_play_from_start))
+            }
         }
 
         detail.overview?.takeIf { it.isNotBlank() }?.let { overview ->

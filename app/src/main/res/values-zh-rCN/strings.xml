@@ -483,6 +483,15 @@
     <string name="browse_search_prompt">输入至少两个字开始搜索</string>
     <string name="browse_clear">清除</string>
 
+    <!-- 详情页操作 -->
+    <string name="browse_favorite">收藏</string>
+    <string name="browse_unfavorite">取消收藏</string>
+    <string name="browse_mark_played">标记为已看</string>
+    <string name="browse_mark_unplayed">标记为未看</string>
+    <string name="browse_play_from_start">从头播放</string>
+    <string name="browse_action_failed">操作失败，请稍后重试</string>
+    <string name="browse_see_all">全部</string>
+
     <!-- 底部导航与「我的」 -->
     <string name="nav_home">首页</string>
     <string name="nav_search">搜索</string>

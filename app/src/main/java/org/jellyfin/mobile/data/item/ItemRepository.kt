@@ -6,6 +6,7 @@ import org.jellyfin.mobile.app.ApiClientController
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.imageApi
 import org.jellyfin.sdk.api.client.extensions.itemsApi
+import org.jellyfin.sdk.api.client.extensions.playStateApi
 import org.jellyfin.sdk.api.client.extensions.tvShowsApi
 import org.jellyfin.sdk.api.client.extensions.userLibraryApi
 import org.jellyfin.sdk.api.client.extensions.userViewsApi
@@ -50,27 +51,51 @@ class ItemRepository(
     }
 
     /** 继续观看。服务端按最后播放时间排序，这里不再二次排序。 */
-    suspend fun getResume(limit: Int = 20): List<MediaCardItem> = withContext(Dispatchers.IO) {
-        apiClient.itemsApi.getResumeItems(
+    suspend fun getResume(limit: Int = 20): List<MediaCardItem> =
+        getResumePage(startIndex = 0, limit = limit).items
+
+    /**
+     * 继续观看分页。
+     *
+     * 首页那一行只取前 20 条（横向滑动本身就不适合放更多），"全部"页则要能一路翻完，
+     * 所以两个入口共用这一个实现，只有 startIndex/limit 不同。
+     */
+    suspend fun getResumePage(startIndex: Int, limit: Int): ItemPage = withContext(Dispatchers.IO) {
+        val result = apiClient.itemsApi.getResumeItems(
             GetResumeItemsRequest(
                 userId = requireUserId(),
+                startIndex = startIndex,
                 limit = limit,
+                enableUserData = true,
                 imageTypeLimit = 1,
                 enableImageTypes = cardImageTypes,
             ),
-        ).content.items.orEmpty().map { it.toCard() }
+        ).content
+        ItemPage(
+            items = result.items.orEmpty().map(BaseItemDto::toCard),
+            totalCount = result.totalRecordCount,
+        )
     }
 
     /** 接下来要看的剧集（下一集）。 */
-    suspend fun getNextUp(limit: Int = 20): List<MediaCardItem> = withContext(Dispatchers.IO) {
-        apiClient.tvShowsApi.getNextUp(
+    suspend fun getNextUp(limit: Int = 20): List<MediaCardItem> =
+        getNextUpPage(startIndex = 0, limit = limit).items
+
+    suspend fun getNextUpPage(startIndex: Int, limit: Int): ItemPage = withContext(Dispatchers.IO) {
+        val result = apiClient.tvShowsApi.getNextUp(
             GetNextUpRequest(
                 userId = requireUserId(),
+                startIndex = startIndex,
                 limit = limit,
+                enableUserData = true,
                 imageTypeLimit = 1,
                 enableImageTypes = cardImageTypes,
             ),
-        ).content.items.orEmpty().map { it.toCard() }
+        ).content
+        ItemPage(
+            items = result.items.orEmpty().map(BaseItemDto::toCard),
+            totalCount = result.totalRecordCount,
+        )
     }
 
     suspend fun getLatest(parentId: UUID, limit: Int = 16): List<MediaCardItem> = withContext(Dispatchers.IO) {
@@ -87,6 +112,38 @@ class ItemRepository(
 
     suspend fun getDetail(itemId: UUID): ItemDetail = withContext(Dispatchers.IO) {
         apiClient.userLibraryApi.getItem(itemId = itemId, userId = requireUserId()).content.toDetail()
+    }
+
+    /**
+     * 收藏 / 取消收藏。
+     *
+     * 走 `/UserFavoriteItems/{itemId}`：一次只影响一个条目，返回的 UserItemDataDto 里
+     * 就是最新的 isFavorite。剧集（series）上调用不会连带改单集，和网页端一致。
+     */
+    suspend fun setFavorite(itemId: UUID, favorite: Boolean) = withContext(Dispatchers.IO) {
+        val userId = requireUserId()
+        if (favorite) {
+            apiClient.userLibraryApi.markFavoriteItem(itemId = itemId, userId = userId)
+        } else {
+            apiClient.userLibraryApi.unmarkFavoriteItem(itemId = itemId, userId = userId)
+        }
+        Unit
+    }
+
+    /**
+     * 标记已看 / 未看。
+     *
+     * 标已看时服务端会把该条目的续播位置清零；标未看不会恢复旧进度，所以详情页
+     * 在本地也要同步这两个字段，否则界面显示的按钮语义和服务端状态对不上。
+     */
+    suspend fun setPlayed(itemId: UUID, played: Boolean) = withContext(Dispatchers.IO) {
+        val userId = requireUserId()
+        if (played) {
+            apiClient.playStateApi.markPlayedItem(itemId = itemId, userId = userId)
+        } else {
+            apiClient.playStateApi.markUnplayedItem(itemId = itemId, userId = userId)
+        }
+        Unit
     }
 
     /** 全库搜索。一次拿 60 条：手机上没有"翻到第 10 页"的场景，够用且请求数最少。 */
@@ -151,7 +208,7 @@ class ItemRepository(
         descending: Boolean = false,
         genres: Collection<String> = emptyList(),
         searchTerm: String? = null,
-    ): LibraryPage = withContext(Dispatchers.IO) {
+    ): ItemPage = withContext(Dispatchers.IO) {
         val result = apiClient.itemsApi.getItems(
             GetItemsRequest(
                 userId = requireUserId(),
@@ -170,7 +227,7 @@ class ItemRepository(
                 enableUserData = true,
             ),
         ).content
-        LibraryPage(
+        ItemPage(
             items = result.items.orEmpty().map(BaseItemDto::toCard),
             totalCount = result.totalRecordCount,
         )
@@ -201,7 +258,12 @@ class ItemRepository(
     }
 }
 
-data class LibraryPage(
+/**
+ * 一页条目。列表页只关心"画什么"和"还有没有下一页"，两者都在这里。
+ *
+ * 不叫 LibraryPage：继续观看、接下来这些行也在用同一套分页，它们的父级不是媒体库。
+ */
+data class ItemPage(
     val items: List<MediaCardItem>,
     val totalCount: Int,
 )

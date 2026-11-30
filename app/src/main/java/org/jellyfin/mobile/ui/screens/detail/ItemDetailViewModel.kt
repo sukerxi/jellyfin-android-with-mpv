@@ -3,9 +3,11 @@ package org.jellyfin.mobile.ui.screens.detail
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import org.jellyfin.mobile.data.item.ItemDetail
 import org.jellyfin.mobile.data.item.ItemRepository
@@ -35,6 +37,11 @@ sealed interface DetailUiState {
     data class Content(val content: DetailContent) : DetailUiState
 }
 
+/** 一次性提示。文案留在页面里，ViewModel 不拼 UI 字符串。 */
+sealed interface DetailEvent {
+    data object ActionFailed : DetailEvent
+}
+
 /**
  * 详情页状态。
  *
@@ -48,6 +55,9 @@ class ItemDetailViewModel : ViewModel(), KoinComponent {
 
     private val _state = MutableStateFlow<DetailUiState>(DetailUiState.Loading)
     val state: StateFlow<DetailUiState> = _state.asStateFlow()
+
+    private val _events = Channel<DetailEvent>(Channel.BUFFERED)
+    val events = _events.receiveAsFlow()
 
     private var loadedItemId: UUID? = null
 
@@ -99,6 +109,45 @@ class ItemDetailViewModel : ViewModel(), KoinComponent {
         load(itemId)
     }
 
+    /**
+     * 播放器关闭后重新拉一次。
+     *
+     * 播放会改三样东西：续播位置、是否已看、"从头播放"按钮该不该出现。详情页在
+     * 播放器浮层下面一直没有销毁，不重拉就会停在起播之前的状态 —— 用户退出播放器
+     * 看到的还是"播放"而不是"继续播放"。
+     *
+     * 不切 Loading：页面内容仍然有效，闪一下空白比旧数据更糟。
+     */
+    fun refreshSilently() {
+        val itemId = loadedItemId ?: return
+        val before = currentContent() ?: return
+        viewModelScope.launch {
+            try {
+                val detail = repository.getDetail(itemId)
+                // 期间又进了别的条目：结果已经过期。
+                if (loadedItemId != itemId) return@launch
+                val latest = currentContent() ?: return@launch
+                val episodes = if (detail.type == BaseItemKind.SERIES) {
+                    val seasonId = latest.selectedSeasonId
+                    if (seasonId != null) {
+                        repository.getEpisodes(itemId, seasonId)
+                    } else {
+                        latest.episodes
+                    }
+                } else {
+                    latest.episodes
+                }
+                _state.value = DetailUiState.Content(latest.copy(detail = detail, episodes = episodes))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.w(e, "Silent refresh failed for $itemId, keeping previous state")
+                // 失败不动状态：旧内容还能点，返回再进会重新加载。
+                _state.value = DetailUiState.Content(before)
+            }
+        }
+    }
+
     fun selectSeason(seasonId: UUID) {
         val content = (_state.value as? DetailUiState.Content)?.content ?: return
         if (content.selectedSeasonId == seasonId || content.episodesLoading) return
@@ -123,13 +172,71 @@ class ItemDetailViewModel : ViewModel(), KoinComponent {
         }
     }
 
+    private fun currentContent(): DetailContent? = (_state.value as? DetailUiState.Content)?.content
+
+    private fun updateDetail(transform: (ItemDetail) -> ItemDetail) {
+        val content = currentContent() ?: return
+        _state.value = DetailUiState.Content(content.copy(detail = transform(content.detail)))
+    }
+
+    /**
+     * 收藏。
+     *
+     * 先在本地翻状态再发请求：服务端往返几百毫秒，等回来再翻，按钮看起来像没点动。
+     * 失败必须翻回去 —— 留着乐观状态会让人以为已经收藏成功。
+     */
+    fun toggleFavorite() {
+        val detail = currentContent()?.detail ?: return
+        val target = !detail.favorite
+        updateDetail { it.copy(favorite = target) }
+        viewModelScope.launch {
+            try {
+                repository.setFavorite(detail.id, target)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.e(e, "Failed to toggle favorite for ${detail.id}")
+                updateDetail { it.copy(favorite = !target) }
+                _events.send(DetailEvent.ActionFailed)
+            }
+        }
+    }
+
+    /**
+     * 标记已看 / 未看。
+     *
+     * 标已看时服务端会清掉续播位置，本地一起改：否则按钮已经变成"未看"，主按钮却
+     * 还写着"继续播放"，点进去又是从头开始。
+     */
+    fun togglePlayed() {
+        val detail = currentContent()?.detail ?: return
+        val target = !detail.played
+        val previousResume = detail.resumeTicks
+        updateDetail {
+            it.copy(played = target, resumeTicks = if (target) 0L else it.resumeTicks)
+        }
+        viewModelScope.launch {
+            try {
+                repository.setPlayed(detail.id, target)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.e(e, "Failed to toggle played for ${detail.id}")
+                updateDetail { it.copy(played = !target, resumeTicks = previousResume) }
+                _events.send(DetailEvent.ActionFailed)
+            }
+        }
+    }
+
     /**
      * 起播。
      *
      * 队列一次给全：播放器自身的"整季选集"依赖 PlayOptions.ids，只传单集的话
      * 下一集按钮就没了。起点优先选有进度的那一集，其次第一个没看过的。
+     *
+     * @param fromBeginning 忽略续播位置，从 0 开始。只对"有进度"的条目有意义。
      */
-    fun play(episode: MediaCardItem? = null) {
+    fun play(episode: MediaCardItem? = null, fromBeginning: Boolean = false) {
         val content = (_state.value as? DetailUiState.Content)?.content ?: return
         val queue = content.episodes
         if (queue.isNotEmpty()) {
@@ -138,12 +245,16 @@ class ItemDetailViewModel : ViewModel(), KoinComponent {
                 ?: queue.firstOrNull { !it.played }
                 ?: queue.first()
             val index = queue.indexOfFirst { it.id == target.id }.coerceAtLeast(0)
-            emitPlay(queue.map { it.id }, index, target.resumeTicks)
+            emitPlay(queue.map { it.id }, index, if (fromBeginning) 0L else target.resumeTicks)
             return
         }
         // 剧集/季本身没有可播放的流，没有集列表时不能把它的 id 丢给播放器。
         if (content.detail.type == BaseItemKind.SERIES || content.detail.type == BaseItemKind.SEASON) return
-        emitPlay(listOf(content.detail.id), 0, content.detail.resumeTicks)
+        emitPlay(
+            listOf(content.detail.id),
+            0,
+            if (fromBeginning) 0L else content.detail.resumeTicks,
+        )
     }
 
     private fun emitPlay(ids: List<UUID>, startIndex: Int, resumeTicks: Long) {

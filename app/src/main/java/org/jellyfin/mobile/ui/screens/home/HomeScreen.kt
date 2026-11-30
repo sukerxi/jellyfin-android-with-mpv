@@ -14,6 +14,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import org.jellyfin.mobile.R
@@ -23,6 +25,7 @@ import org.jellyfin.mobile.ui.components.BrowseError
 import org.jellyfin.mobile.ui.components.BrowseLoading
 import org.jellyfin.mobile.ui.components.LibraryRow
 import org.jellyfin.mobile.ui.components.MediaRow
+import org.jellyfin.mobile.ui.screens.browse.MoreKind
 import java.util.UUID
 
 /**
@@ -36,9 +39,15 @@ import java.util.UUID
 fun HomeScreen(
     onItemClick: (UUID) -> Unit,
     onLibraryClick: (LibraryView) -> Unit,
+    onOpenMore: (MoreKind, String) -> Unit,
     viewModel: HomeViewModel = viewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+
+    // 从详情页 / 播放器返回时刷新：一次播放直接改变"继续观看"和"接下来"两行，
+    // 而首页一直留在返回栈里不会重新组合，不刷新就永远显示播之前的进度。
+    // 用 ON_RESUME 而不是进入组合：同一页面被盖住再露出时不会重新走 init。
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refreshSilently() }
 
     Scaffold(
         topBar = {
@@ -68,17 +77,21 @@ fun HomeScreen(
                         contentPadding = PaddingValues(bottom = 24.dp),
                     ) {
                         item(key = "resume") {
+                            val title = stringResource(R.string.browse_continue_watching)
                             MediaRow(
-                                title = stringResource(R.string.browse_continue_watching),
+                                title = title,
                                 items = content.resume,
                                 onItemClick = { onItemClick(it.id) },
+                                onMoreClick = { onOpenMore(MoreKind.RESUME, title) },
                             )
                         }
                         item(key = "next_up") {
+                            val title = stringResource(R.string.browse_next_up)
                             MediaRow(
-                                title = stringResource(R.string.browse_next_up),
+                                title = title,
                                 items = content.nextUp,
                                 onItemClick = { onItemClick(it.id) },
+                                onMoreClick = { onOpenMore(MoreKind.NEXT_UP, title) },
                             )
                         }
                         // "我的媒体"放在推荐行之后：有续播的人先看到续播，
@@ -96,6 +109,9 @@ fun HomeScreen(
                                 title = section.library.name,
                                 items = section.items,
                                 onItemClick = { onItemClick(it.id) },
+                                // "最近添加"没有 startIndex，翻不了页；它的"全部"就是
+                                // 这个库本身，点过去正好是完整网格。
+                                onMoreClick = { onLibraryClick(section.library) },
                             )
                         }
                     }

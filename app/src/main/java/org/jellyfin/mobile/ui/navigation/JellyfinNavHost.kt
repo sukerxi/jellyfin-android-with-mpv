@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -40,6 +41,8 @@ import org.jellyfin.mobile.data.item.LibraryView
 import org.jellyfin.mobile.events.ActivityEventHandler
 import org.jellyfin.mobile.events.NavigationEvent
 import org.jellyfin.mobile.ui.components.AppSnackbarHost
+import org.jellyfin.mobile.ui.screens.browse.MoreItemsScreen
+import org.jellyfin.mobile.ui.screens.browse.MoreKind
 import org.jellyfin.mobile.ui.screens.connect.ConnectScreen
 import org.jellyfin.mobile.ui.screens.detail.ItemDetailScreen
 import org.jellyfin.mobile.ui.screens.downloads.DownloadsScreen
@@ -70,10 +73,15 @@ object Routes {
     const val MPV_CONFIG_EDITOR = "mpv_config_editor"
     const val ITEM_DETAIL = "item/{itemId}"
     const val LIBRARY = "library/{libraryId}?title={title}&collectionType={collectionType}"
+    const val MORE = "more/{kind}?title={title}"
     const val SEARCH = "search"
     const val PROFILE = "profile"
 
     fun itemDetail(itemId: UUID): String = "item/$itemId"
+
+    /** "全部"页只需要知道翻哪种列表，标题沿用入口那一行，避免两处各写一份文案。 */
+    fun more(kind: MoreKind, title: String): String =
+        "more/${kind.name}?title=${Uri.encode(title)}"
 
     /**
      * 库名走查询参数：进页面立刻要显示标题，为它多打一次 `getItem` 换不来什么。
@@ -120,6 +128,10 @@ fun JellyfinNavHost(
 
     // 播放器以全屏浮层覆盖在当前界面之上，而非独立的导航目标（见下方 NavHost 注释）。
     var playerVisible by remember { mutableStateOf(false) }
+
+    // 播放器每关一次加一。播放器是浮层，不产生路由变化，被它盖住的页面收不到任何
+    // 生命周期回调 —— 靠这个计数通知"你的数据可能变了"（目前只有详情页需要）。
+    var playbackRefreshTick by remember { mutableIntStateOf(0) }
 
     val server = (serverState as? ServerState.Available)?.server
 
@@ -355,7 +367,28 @@ fun JellyfinNavHost(
                     HomeScreen(
                         onItemClick = { itemId -> navController.navigate(Routes.itemDetail(itemId)) },
                         onLibraryClick = { library -> navController.navigate(Routes.library(library)) },
+                        onOpenMore = { kind, title -> navController.navigate(Routes.more(kind, title)) },
                     )
+                }
+                composable(
+                    route = Routes.MORE,
+                    arguments = listOf(
+                        navArgument("kind") { type = NavType.StringType },
+                        navArgument("title") {
+                            type = NavType.StringType
+                            defaultValue = ""
+                        },
+                    ),
+                ) { entry ->
+                    // 解析不出 kind（手工拼的深链）就当作没有这个页面，不留一张空网格。
+                    MoreKind.fromName(entry.arguments?.getString("kind"))?.let { kind ->
+                        MoreItemsScreen(
+                            kind = kind,
+                            title = entry.arguments?.getString("title").orEmpty(),
+                            onBack = { navController.popBackStack() },
+                            onItemClick = { itemId -> navController.navigate(Routes.itemDetail(itemId)) },
+                        )
+                    }
                 }
                 composable(Routes.SEARCH) {
                     SearchScreen(
@@ -406,6 +439,7 @@ fun JellyfinNavHost(
                         ItemDetailScreen(
                             itemId = itemId,
                             onBack = { navController.popBackStack() },
+                            playbackRefreshTick = playbackRefreshTick,
                         )
                     }
                 }
@@ -431,7 +465,10 @@ fun JellyfinNavHost(
 
         if (playerVisible) {
             PlayerScreen(
-                onClose = { playerVisible = false },
+                onClose = {
+                    playerVisible = false
+                    playbackRefreshTick++
+                },
                 backDispatcher = backDispatcher,
             )
         }

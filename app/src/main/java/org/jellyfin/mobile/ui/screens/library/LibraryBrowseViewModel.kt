@@ -10,8 +10,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import org.jellyfin.mobile.R
 import org.jellyfin.mobile.data.item.ItemRepository
-import org.jellyfin.mobile.data.item.MediaCardItem
 import org.jellyfin.mobile.data.item.libraryItemTypesFor
+import org.jellyfin.mobile.ui.screens.browse.BrowseContent
+import org.jellyfin.mobile.ui.screens.browse.BrowseUiState
 import org.jellyfin.sdk.model.api.CollectionType
 import org.jellyfin.sdk.model.api.ItemSortBy
 import org.koin.core.component.KoinComponent
@@ -28,19 +29,6 @@ enum class LibrarySort(
     DATE_ADDED(ItemSortBy.DATE_CREATED, R.string.browse_sort_date_added),
     YEAR(ItemSortBy.PRODUCTION_YEAR, R.string.browse_sort_year),
     RATING(ItemSortBy.COMMUNITY_RATING, R.string.browse_sort_rating),
-}
-
-data class BrowseContent(
-    val items: List<MediaCardItem>,
-    val totalCount: Int,
-    val loadingMore: Boolean,
-    val endReached: Boolean,
-)
-
-sealed interface BrowseUiState {
-    data object Loading : BrowseUiState
-    data object Error : BrowseUiState
-    data class Content(val content: BrowseContent) : BrowseUiState
 }
 
 /**
@@ -119,6 +107,43 @@ class LibraryBrowseViewModel : ViewModel(), KoinComponent {
                 inFlight = false
                 Timber.e(e, "Failed to load library $id")
                 _state.value = BrowseUiState.Error
+            }
+        }
+    }
+
+    /**
+     * 从详情页返回时静默重拉第一页。
+     *
+     * 详情页可以改三样东西：收藏、已看、续播位置 —— 网格里的进度条和已看标记都读这些
+     * 字段。重拉会重置分页（loadedCount 归零），因为服务端排序可能在"已看"变化后
+     * 也变了，继续用旧偏移拼接会错位。
+     */
+    fun refreshSilently() {
+        val id = libraryId ?: return
+        if (_state.value !is BrowseUiState.Content) return
+        val gen = generation
+        inFlight = true
+        viewModelScope.launch {
+            try {
+                val page = fetch(id, startIndex = 0)
+                if (gen != generation) return@launch
+                loadedCount = page.items.size
+                inFlight = false
+                _state.value = BrowseUiState.Content(
+                    BrowseContent(
+                        items = page.items,
+                        totalCount = page.totalCount,
+                        loadingMore = false,
+                        endReached = page.items.isEmpty() || loadedCount >= page.totalCount,
+                    ),
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (gen != generation) return@launch
+                inFlight = false
+                // 失败保留现有列表：用户滚到一半的位置和已加载的内容都比"重来一次"值钱。
+                Timber.w(e, "Silent refresh of library $id failed")
             }
         }
     }
