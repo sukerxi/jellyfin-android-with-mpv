@@ -66,9 +66,11 @@ class PlaylistRepository(
                 enableImageTypes = setOf(ImageType.PRIMARY),
             ),
         ).content
+        val raw = result.items.orEmpty()
         ItemPage(
-            items = result.items.orEmpty().map(BaseItemDto::toCard),
+            items = raw.map(BaseItemDto::toCard),
             totalCount = result.totalRecordCount,
+            nextStartIndex = startIndex + raw.size,
         )
     }
 

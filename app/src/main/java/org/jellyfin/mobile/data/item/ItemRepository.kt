@@ -22,7 +22,6 @@ import org.jellyfin.sdk.model.api.request.GetEpisodesRequest
 import org.jellyfin.sdk.model.api.request.GetItemsRequest
 import org.jellyfin.sdk.model.api.request.GetLatestMediaRequest
 import org.jellyfin.sdk.model.api.request.GetNextUpRequest
-import org.jellyfin.sdk.model.api.request.GetResumeItemsRequest
 import org.jellyfin.sdk.model.api.request.GetSeasonsRequest
 import org.jellyfin.sdk.model.api.request.GetSimilarItemsRequest
 import java.util.UUID
@@ -61,25 +60,39 @@ class ItemRepository(
      *
      * 首页那一行只取前 20 条（横向滑动本身就不适合放更多），"全部"页则要能一路翻完，
      * 所以两个入口共用这一个实现，只有 startIndex/limit 不同。
+     *
+     * 返回值只含"还没看完、且能直接播"的条目，见 [resumeItemsRequest] 与
+     * [resumableOnly]。滤掉条目后继续往后取，直到凑满一页或服务端见底：否则首页
+     * 那一行会莫名少几条，"全部"页在遇到一整页容器时甚至会显示成空的。
+     * [ItemPage.nextStartIndex] 记的是已经消费掉的服务端偏移，翻页必须用它，不能用显示条数。
      */
     suspend fun getResumePage(startIndex: Int, limit: Int): ItemPage = withContext(Dispatchers.IO) {
-        val result = apiClient.itemsApi.getResumeItems(
-            GetResumeItemsRequest(
-                userId = requireUserId(),
-                startIndex = startIndex,
-                limit = limit,
-                enableUserData = true,
-                imageTypeLimit = 1,
-                enableImageTypes = cardImageTypes,
-            ),
-        ).content
-        ItemPage(
-            items = result.items.orEmpty().map(BaseItemDto::toCard),
-            totalCount = result.totalRecordCount,
-        )
+        val userId = requireUserId()
+        val items = mutableListOf<MediaCardItem>()
+        var offset = startIndex
+        var total = 0
+        var rounds = 0
+        while (items.size < limit && rounds < MAX_RESUME_FETCHES) {
+            rounds++
+            val result = apiClient.itemsApi.getResumeItems(
+                resumeItemsRequest(
+                    userId = userId,
+                    startIndex = offset,
+                    limit = limit - items.size,
+                    imageTypes = cardImageTypes,
+                ),
+            ).content
+            val raw = result.items.orEmpty()
+            total = result.totalRecordCount
+            items += raw.map(BaseItemDto::toCard).resumableOnly()
+            offset += raw.size
+            // 服务端提前返回空页、或已经读到总数时收手，避免空转。
+            if (raw.isEmpty() || offset >= total) break
+        }
+        ItemPage(items = items, totalCount = total, nextStartIndex = offset)
     }
 
-    /** 接下来要看的剧集（下一集）。 */
+    /** 接下来要看的剧集（下一集）。同样只保留能直接播的条目。 */
     suspend fun getNextUp(limit: Int = 20): List<MediaCardItem> =
         getNextUpPage(startIndex = 0, limit = limit).items
 
@@ -94,9 +107,11 @@ class ItemRepository(
                 enableImageTypes = cardImageTypes,
             ),
         ).content
+        val raw = result.items.orEmpty()
         ItemPage(
-            items = result.items.orEmpty().map(BaseItemDto::toCard),
+            items = raw.map(BaseItemDto::toCard).playableVideosOnly(),
             totalCount = result.totalRecordCount,
+            nextStartIndex = startIndex + raw.size,
         )
     }
 
@@ -181,9 +196,11 @@ class ItemRepository(
                 enableImageTypes = cardImageTypes,
             ),
         ).content
+        val raw = result.items.orEmpty()
         ItemPage(
-            items = result.items.orEmpty().map(BaseItemDto::toCard),
+            items = raw.map(BaseItemDto::toCard),
             totalCount = result.totalRecordCount,
+            nextStartIndex = startIndex + raw.size,
         )
     }
 
@@ -332,9 +349,11 @@ class ItemRepository(
                 enableUserData = true,
             ),
         ).content
+        val raw = result.items.orEmpty()
         ItemPage(
-            items = result.items.orEmpty().map(BaseItemDto::toCard),
+            items = raw.map(BaseItemDto::toCard),
             totalCount = result.totalRecordCount,
+            nextStartIndex = startIndex + raw.size,
         )
     }
 
@@ -364,6 +383,14 @@ class ItemRepository(
     private companion object {
         /** 详情页横向滚动，再多也没人翻到底；服务端返回的第一批通常正是主要演员。 */
         const val MAX_PEOPLE = 16
+
+        /**
+         * 继续观看一页最多补几次。
+         *
+         * 服务端返回的条目被 [playableVideosOnly] 滤掉时要往后补，但补的次数必须有上限：
+         * 版本不匹配的服务端若忽略 `startIndex`，无限补就会变成死循环。
+         */
+        const val MAX_RESUME_FETCHES = 5
 
         val videoLibraries = setOf(
             CollectionType.MOVIES,
@@ -397,4 +424,12 @@ class ItemRepository(
 data class ItemPage(
     val items: List<MediaCardItem>,
     val totalCount: Int,
+    /**
+     * 下一页在服务端的起点。
+     *
+     * 不能拿 `items.size` 累加：仓库层会过滤掉不可播/已看完的条目（见
+     * [resumableOnly]），"显示的条数"和"已经消费的服务端条数"就不再相等。
+     * 用显示条数当偏移会重复拉同一批，而网格用 id 作 key，重复项会直接崩。
+     */
+    val nextStartIndex: Int,
 )

@@ -50,7 +50,7 @@ class ItemListViewModel : ViewModel(), KoinComponent {
     val state: StateFlow<BrowseUiState> = _state.asStateFlow()
 
     private var kind: ItemListKind? = null
-    private var loadedCount = 0
+    private var nextStartIndex = 0
     private var inFlight = false
 
     /** 重载代数：翻页途中换了 kind 时，旧响应直接丢弃。 */
@@ -65,21 +65,21 @@ class ItemListViewModel : ViewModel(), KoinComponent {
     fun reload() {
         val kind = kind ?: return
         val gen = ++generation
-        loadedCount = 0
+        nextStartIndex = 0
         inFlight = true
         viewModelScope.launch {
             _state.value = BrowseUiState.Loading
             try {
                 val page = fetch(kind, startIndex = 0)
                 if (gen != generation) return@launch
-                loadedCount = page.items.size
+                nextStartIndex = page.nextStartIndex
                 inFlight = false
                 _state.value = BrowseUiState.Content(
                     BrowseContent(
                         items = page.items,
                         totalCount = page.totalCount,
                         loadingMore = false,
-                        endReached = page.items.isEmpty() || loadedCount >= page.totalCount,
+                        endReached = page.items.isEmpty() || nextStartIndex >= page.totalCount,
                     ),
                 )
             } catch (e: CancellationException) {
@@ -97,7 +97,7 @@ class ItemListViewModel : ViewModel(), KoinComponent {
      * 从详情页返回时重拉第一页。
      *
      * 收藏页尤其需要：详情页可以取消收藏，不重拉的话刚取消的条目还留在"我的收藏"里。
-     * 重拉会重置分页偏移 —— 列表内容变了，旧的 loadedCount 不再对应同一条目。
+     * 重拉会重置分页偏移 —— 列表内容变了，旧的偏移不再对应同一条目。
      */
     fun refreshSilently() {
         val kind = kind ?: return
@@ -108,14 +108,14 @@ class ItemListViewModel : ViewModel(), KoinComponent {
             try {
                 val page = fetch(kind, startIndex = 0)
                 if (gen != generation) return@launch
-                loadedCount = page.items.size
+                nextStartIndex = page.nextStartIndex
                 inFlight = false
                 _state.value = BrowseUiState.Content(
                     BrowseContent(
                         items = page.items,
                         totalCount = page.totalCount,
                         loadingMore = false,
-                        endReached = page.items.isEmpty() || loadedCount >= page.totalCount,
+                        endReached = page.items.isEmpty() || nextStartIndex >= page.totalCount,
                     ),
                 )
             } catch (e: CancellationException) {
@@ -138,17 +138,17 @@ class ItemListViewModel : ViewModel(), KoinComponent {
         _state.value = current.copy(content = before.copy(loadingMore = true))
         viewModelScope.launch {
             try {
-                val page = fetch(kind, startIndex = loadedCount)
+                val page = fetch(kind, startIndex = nextStartIndex)
                 if (gen != generation) return@launch
                 val merged = before.items + page.items
-                loadedCount = merged.size
+                nextStartIndex = page.nextStartIndex
                 inFlight = false
                 _state.value = BrowseUiState.Content(
                     BrowseContent(
                         items = merged,
                         totalCount = page.totalCount,
                         loadingMore = false,
-                        endReached = page.items.isEmpty() || merged.size >= page.totalCount,
+                        endReached = page.items.isEmpty() || nextStartIndex >= page.totalCount,
                     ),
                 )
             } catch (e: CancellationException) {

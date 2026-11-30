@@ -71,7 +71,7 @@ class LibraryBrowseViewModel : ViewModel(), KoinComponent {
 
     private var libraryId: UUID? = null
     private var collectionType: CollectionType? = null
-    private var loadedCount = 0
+    private var nextStartIndex = 0
     private var inFlight = false
 
     /** 搜索输入的去抖任务：每敲一个字都请求一次会把服务端打满。 */
@@ -161,21 +161,21 @@ class LibraryBrowseViewModel : ViewModel(), KoinComponent {
         val id = libraryId ?: return
         val gen = ++generation
         val filters = _filters.value
-        loadedCount = 0
+        nextStartIndex = 0
         inFlight = true
         viewModelScope.launch {
             if (showLoading) _state.value = BrowseUiState.Loading
             try {
                 val page = fetch(id, startIndex = 0, filters = filters)
                 if (gen != generation) return@launch
-                loadedCount = page.items.size
+                nextStartIndex = page.nextStartIndex
                 inFlight = false
                 _state.value = BrowseUiState.Content(
                     BrowseContent(
                         items = page.items,
                         totalCount = page.totalCount,
                         loadingMore = false,
-                        endReached = page.items.isEmpty() || loadedCount >= page.totalCount,
+                        endReached = page.items.isEmpty() || nextStartIndex >= page.totalCount,
                     ),
                 )
             } catch (e: CancellationException) {
@@ -193,7 +193,7 @@ class LibraryBrowseViewModel : ViewModel(), KoinComponent {
      * 从详情页返回时静默重拉第一页。
      *
      * 详情页可以改三样东西：收藏、已看、续播位置 —— 网格里的进度条和已看标记都读这些
-     * 字段。重拉会重置分页（loadedCount 归零），因为服务端排序可能在"已看"变化后
+     * 字段。重拉会重置分页（偏移归零），因为服务端排序可能在"已看"变化后
      * 也变了，继续用旧偏移拼接会错位。
      */
     fun refreshSilently() {
@@ -206,14 +206,14 @@ class LibraryBrowseViewModel : ViewModel(), KoinComponent {
             try {
                 val page = fetch(id, startIndex = 0, filters = filters)
                 if (gen != generation) return@launch
-                loadedCount = page.items.size
+                nextStartIndex = page.nextStartIndex
                 inFlight = false
                 _state.value = BrowseUiState.Content(
                     BrowseContent(
                         items = page.items,
                         totalCount = page.totalCount,
                         loadingMore = false,
-                        endReached = page.items.isEmpty() || loadedCount >= page.totalCount,
+                        endReached = page.items.isEmpty() || nextStartIndex >= page.totalCount,
                     ),
                 )
             } catch (e: CancellationException) {
@@ -238,10 +238,10 @@ class LibraryBrowseViewModel : ViewModel(), KoinComponent {
         _state.value = current.copy(content = before.copy(loadingMore = true))
         viewModelScope.launch {
             try {
-                val page = fetch(id, startIndex = loadedCount, filters = filters)
+                val page = fetch(id, startIndex = nextStartIndex, filters = filters)
                 if (gen != generation) return@launch
                 val merged = before.items + page.items
-                loadedCount = merged.size
+                nextStartIndex = page.nextStartIndex
                 inFlight = false
                 _state.value = BrowseUiState.Content(
                     BrowseContent(
@@ -249,7 +249,7 @@ class LibraryBrowseViewModel : ViewModel(), KoinComponent {
                         totalCount = page.totalCount,
                         loadingMore = false,
                         // 服务端提前返回空页也要认：条数对不上时靠它兜底，否则会一直请求。
-                        endReached = page.items.isEmpty() || merged.size >= page.totalCount,
+                        endReached = page.items.isEmpty() || nextStartIndex >= page.totalCount,
                     ),
                 )
             } catch (e: CancellationException) {
