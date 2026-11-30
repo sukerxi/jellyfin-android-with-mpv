@@ -209,6 +209,29 @@ class ItemRepository(
         }
     }
 
+    /**
+     * 合集（BoxSet）的子项。
+     *
+     * 合集本身没有媒体流：把合集的 id 交给播放器只会得到一个"无法播放"。它下面的
+     * 条目才是能播的东西，所以详情页要靠这份列表来建播放队列。
+     *
+     * 不传 sortBy：合集内的顺序是用户手动排的，服务端默认按它返回；套一套名称排序
+     * 会把这个顺序打乱。
+     */
+    suspend fun getBoxSetItems(collectionId: UUID): List<MediaCardItem> = withContext(Dispatchers.IO) {
+        apiClient.itemsApi.getItems(
+            GetItemsRequest(
+                userId = requireUserId(),
+                parentId = collectionId,
+                recursive = false,
+                fields = emptySet(),
+                enableUserData = true,
+                imageTypeLimit = 1,
+                enableImageTypes = cardImageTypes,
+            ),
+        ).content.items.orEmpty().map { it.toCard() }
+    }
+
     suspend fun getEpisodes(seriesId: UUID, seasonId: UUID): List<MediaCardItem> = withContext(Dispatchers.IO) {
         apiClient.tvShowsApi.getEpisodes(
             GetEpisodesRequest(

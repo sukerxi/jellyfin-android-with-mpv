@@ -29,6 +29,11 @@ data class DetailContent(
     val selectedSeasonId: UUID?,
     val episodes: List<MediaCardItem>,
     val episodesLoading: Boolean,
+    /**
+     * 合集（BoxSet）的子项。与 [episodes] 分开：剧集有季/集两层结构，合集只有一层，
+     * 混在一个字段里要靠 type 判断"这批到底是集还是合集里的片"，页面会到处写分支。
+     */
+    val children: List<MediaCardItem> = emptyList(),
 )
 
 sealed interface DetailUiState {
@@ -91,6 +96,7 @@ class ItemDetailViewModel : ViewModel(), KoinComponent {
                             selectedSeasonId = null,
                             episodes = emptyList(),
                             episodesLoading = false,
+                            children = loadChildren(detail),
                         ),
                     )
                 }
@@ -137,7 +143,15 @@ class ItemDetailViewModel : ViewModel(), KoinComponent {
                 } else {
                     latest.episodes
                 }
-                _state.value = DetailUiState.Content(latest.copy(detail = detail, episodes = episodes))
+                // 合集的内容也可能变（往里加/减了片），一起重拉：队列是从这份列表建的。
+                val children = if (detail.type == BaseItemKind.BOX_SET) {
+                    repository.getBoxSetItems(itemId)
+                } else {
+                    latest.children
+                }
+                _state.value = DetailUiState.Content(
+                    latest.copy(detail = detail, episodes = episodes, children = children),
+                )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -170,6 +184,13 @@ class ItemDetailViewModel : ViewModel(), KoinComponent {
                 _state.value = DetailUiState.Content(latest.copy(episodesLoading = false))
             }
         }
+    }
+
+    private suspend fun loadChildren(detail: ItemDetail): List<MediaCardItem> = when (detail.type) {
+        BaseItemKind.BOX_SET -> repository.getBoxSetItems(detail.id)
+        // 播放列表走 PlaylistsApi 的展开接口，和 Items?parentId 不是同一条路径；
+        // v1 没有播放列表库，等真要支持时再单独接。
+        else -> emptyList()
     }
 
     private fun currentContent(): DetailContent? = (_state.value as? DetailUiState.Content)?.content
@@ -232,13 +253,15 @@ class ItemDetailViewModel : ViewModel(), KoinComponent {
      * 起播。
      *
      * 队列一次给全：播放器自身的"整季选集"依赖 PlayOptions.ids，只传单集的话
-     * 下一集按钮就没了。起点优先选有进度的那一集，其次第一个没看过的。
+     * 下一集按钮就没了。合集同理 —— 点进去应该能把整套连播下去。
+     * 起点优先选有进度的那条，其次第一个没看过的。
      *
      * @param fromBeginning 忽略续播位置，从 0 开始。只对"有进度"的条目有意义。
      */
     fun play(episode: MediaCardItem? = null, fromBeginning: Boolean = false) {
         val content = (_state.value as? DetailUiState.Content)?.content ?: return
-        val queue = content.episodes
+        // 剧集用集列表，合集用子项列表；两者都是"这个详情页下能播的东西"。
+        val queue = content.episodes.ifEmpty { content.children }
         if (queue.isNotEmpty()) {
             val target = episode
                 ?: queue.firstOrNull { it.resumeTicks > 0L }
@@ -248,8 +271,15 @@ class ItemDetailViewModel : ViewModel(), KoinComponent {
             emitPlay(queue.map { it.id }, index, if (fromBeginning) 0L else target.resumeTicks)
             return
         }
-        // 剧集/季本身没有可播放的流，没有集列表时不能把它的 id 丢给播放器。
-        if (content.detail.type == BaseItemKind.SERIES || content.detail.type == BaseItemKind.SEASON) return
+        // 剧集/季/合集本身没有可播放的流，没有内容列表时不能把它们的 id 丢给播放器。
+        when (content.detail.type) {
+            BaseItemKind.SERIES,
+            BaseItemKind.SEASON,
+            BaseItemKind.BOX_SET,
+            BaseItemKind.PLAYLIST,
+            -> return
+            else -> Unit
+        }
         emitPlay(
             listOf(content.detail.id),
             0,

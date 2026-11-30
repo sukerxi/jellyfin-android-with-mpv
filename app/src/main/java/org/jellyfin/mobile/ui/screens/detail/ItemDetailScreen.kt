@@ -60,6 +60,7 @@ import org.jellyfin.mobile.data.item.MediaCardItem
 import org.jellyfin.mobile.data.item.SeasonSummary
 import org.jellyfin.mobile.ui.components.BrowseError
 import org.jellyfin.mobile.ui.components.BrowseLoading
+import org.jellyfin.mobile.ui.components.MediaCard
 import org.jellyfin.mobile.ui.components.SectionTitle
 import org.jellyfin.mobile.ui.components.SnackbarController
 import org.jellyfin.mobile.ui.image.rememberJellyfinImage
@@ -159,14 +160,22 @@ private fun DetailBody(
         item(key = "summary") {
             Summary(
                 detail = detail,
-                // 剧集（series）的续播在单集上：任一一集有进度就算"有进度"，
-                // 主按钮据此显示"继续播放"。
-                hasResume = content.episodes.any { it.resumeTicks > 0L } || detail.resumeTicks > 0L,
+                // 剧集（series）的续播在单集上、合集的续播在子项上：任一条有进度就算
+                // "有进度"，主按钮据此显示"继续播放"。
+                hasResume = content.episodes.any { it.resumeTicks > 0L } ||
+                    content.children.any { it.resumeTicks > 0L } ||
+                    detail.resumeTicks > 0L,
+                collectionCount = content.children.size,
                 onPlay = { onPlay(null) },
                 onPlayFromStart = onPlayFromStart,
                 onToggleFavorite = onToggleFavorite,
                 onTogglePlayed = onTogglePlayed,
             )
+        }
+        if (content.children.isNotEmpty()) {
+            item(key = "collection") {
+                CollectionSection(items = content.children, onItemClick = onPlay)
+            }
         }
         if (content.seasons.isNotEmpty()) {
             item(key = "seasons") {
@@ -238,6 +247,7 @@ private fun Backdrop(detail: ItemDetail) {
 private fun Summary(
     detail: ItemDetail,
     hasResume: Boolean,
+    collectionCount: Int,
     onPlay: () -> Unit,
     onPlayFromStart: () -> Unit,
     onToggleFavorite: () -> Unit,
@@ -251,13 +261,24 @@ private fun Summary(
         // 先取好文案再拼 meta：buildList 的 lambda 不是 @Composable，里面不能调
         // stringResource。
         val runtimeText = detail.runTimeTicks?.let { formatRuntime(it) }
+        val collectionText = if (collectionCount > 0) {
+            stringResource(R.string.browse_collection_count, collectionCount)
+        } else {
+            null
+        }
         val meta = buildList {
+            // 合集优先显示"几部影片"：它的年份/时长在服务端往往是空的，而类型
+            // （Genres）会被服务端从子项里聚合出奇怪的结果（例如一整个合集只有
+            // "Music"），反而误导。
+            collectionText?.let { add(it) }
             detail.productionYear?.let { add(it.toString()) }
             if (detail.type != BaseItemKind.SERIES) {
                 runtimeText?.let { add(it) }
             }
             detail.officialRating?.let { add(it) }
-            if (detail.genres.isNotEmpty()) add(detail.genres.take(2).joinToString(" / "))
+            if (collectionCount == 0 && detail.genres.isNotEmpty()) {
+                add(detail.genres.take(2).joinToString(" / "))
+            }
         }
         if (meta.isNotEmpty()) {
             Spacer(modifier = Modifier.height(6.dp))
@@ -333,6 +354,50 @@ private fun Summary(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
+        }
+    }
+}
+
+private const val COLLECTION_COLUMNS = 3
+
+/**
+ * 合集内容。
+ *
+ * 用网格而不是 [EpisodeRow]：合集里装的是电影，海报是 2:3 的；套用剧集的 16:9
+ * 缩略图行会把海报裁成一条。
+ *
+ * 行内分块（chunked）而不是嵌套 LazyVerticalGrid：外层是 LazyColumn，同方向嵌套
+ * 滚动容器会直接抛异常。合集条目数量有限，一次性组合没有性能问题。
+ */
+@Composable
+private fun CollectionSection(
+    items: List<MediaCardItem>,
+    onItemClick: (MediaCardItem) -> Unit,
+) {
+    Column(modifier = Modifier.padding(top = 4.dp)) {
+        SectionTitle(text = stringResource(R.string.browse_collection_items))
+        items.chunked(COLLECTION_COLUMNS).forEach { row ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                row.forEach { item ->
+                    BoxWithConstraints(modifier = Modifier.weight(1f)) {
+                        MediaCard(
+                            item = item,
+                            onClick = { onItemClick(item) },
+                            width = maxWidth,
+                            fillWidth = true,
+                        )
+                    }
+                }
+                // 末行不满时补空位：不补的话最后一张会占满整行宽度，比其它卡大一倍。
+                repeat(COLLECTION_COLUMNS - row.size) {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+            }
         }
     }
 }

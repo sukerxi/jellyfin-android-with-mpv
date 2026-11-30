@@ -443,6 +443,8 @@
     <string name="browse_resume">继续播放</string>
     <string name="browse_seasons">季</string>
     <string name="browse_episodes">剧集</string>
+    <string name="browse_collection_items">合集内容</string>
+    <string name="browse_collection_count">共 %1$d 部</string>
     <string name="browse_no_episodes">没有剧集</string>
     <string name="browse_settings">设置</string>
     <string name="browse_downloads">下载</string>

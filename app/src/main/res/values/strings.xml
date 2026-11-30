@@ -473,6 +473,8 @@
     <string name="browse_resume">Resume</string>
     <string name="browse_seasons">Seasons</string>
     <string name="browse_episodes">Episodes</string>
+    <string name="browse_collection_items">In this collection</string>
+    <string name="browse_collection_count">%1$d movies</string>
     <string name="browse_no_episodes">No episodes</string>
     <string name="browse_settings">Settings</string>
     <string name="browse_downloads">Downloads</string>
