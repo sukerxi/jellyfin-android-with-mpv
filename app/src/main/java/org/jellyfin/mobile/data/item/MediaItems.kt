@@ -22,7 +22,6 @@ data class MediaCardItem(
     val imageItemId: UUID,
     val imageType: ImageType,
     val imageTag: String?,
-    val artwork: ArtworkShape,
     /**
      * 16:9 卡片要用的横图（Thumb / Backdrop / 剧集自己的截图）。
      *
@@ -40,10 +39,40 @@ data class MediaCardItem(
  * 卡片外框比例：海报 2:3，剧集缩略图 16:9。
  *
  * 同一屏里绝不能混用两种比例：网格行高会被 2:3 的卡撑高，16:9 的卡下面留一大片
- * 空白（继续观看「全部」页曾经就是这样）。所以由页面按内容类型统一指定一种，
- * [MediaCardItem.artwork] 只作调用方没指定时的默认值。
+ * 空白（继续观看「全部」页曾经就是这样）。所以比例只由页面整屏指定，`MediaCard`
+ * 的 shape 是必填参数；数据模型里刻意不再保存「这张卡自己是什么形状」—— 存了就会有
+ * 页面拿它当默认值，混排迟早回来。
  */
 enum class ArtworkShape { POSTER, THUMB }
+
+/**
+ * 海报墙里的「作品层」类型。
+ *
+ * 单集（EPISODE）和季（SEASON）不属于这一层：它们和 Series / Movie 并排时，既有
+ * 16:9 截图又有 2:3 海报，语义上也变成「一部剧」和「这一集」挤在同一屏。服务端下推
+ * 类型与仓库层兜底过滤共用这一个集合，避免两处各写一份、各漏一个。
+ */
+internal val topLevelItemTypes: Set<BaseItemKind> = setOf(
+    BaseItemKind.MOVIE,
+    BaseItemKind.SERIES,
+    BaseItemKind.BOX_SET,
+    BaseItemKind.PLAYLIST,
+    BaseItemKind.MUSIC_VIDEO,
+    BaseItemKind.VIDEO,
+)
+
+/** 收藏例外：单集也能被收藏，排除掉会让「我明明收藏了」变成找不到。 */
+internal val favoriteItemTypes: Set<BaseItemKind> = topLevelItemTypes + BaseItemKind.EPISODE
+
+/** 「最近添加」只展示作品本身；新加的一集或一季不该变成一张独立卡片。 */
+internal val latestItemTypes: Set<BaseItemKind> = setOf(BaseItemKind.MOVIE, BaseItemKind.SERIES)
+
+/**
+ * 仓库层兜底：服务端版本或反代忽略 includeItemTypes 时，界面也不能跟着混排。
+ * type 为空先保留 —— 插件条目可能不带类型，宁可多显示一张海报，也不要误删作品。
+ */
+internal fun List<MediaCardItem>.topLevelOnly(): List<MediaCardItem> =
+    filter { it.type == null || it.type in topLevelItemTypes }
 
 /** 一张图在服务端的位置。横卡优先用真正的横图，避免把竖海报裁成一条。 */
 data class CardImage(
@@ -187,8 +216,6 @@ fun BaseItemDto.toCard(): MediaCardItem {
     val tag = ownPrimaryTag ?: seriesTag
     val imageItemId = if (ownPrimaryTag != null) id else seriesId ?: id
     val isEpisode = type == BaseItemKind.EPISODE
-    val shape = if (isEpisode && ownPrimaryTag != null) ArtworkShape.THUMB else ArtworkShape.POSTER
-
     val thumbTag = imageTags?.get(ImageType.THUMB)
     val ownBackdropTag = backdropImageTags?.firstOrNull()
     val parentBackdropTag = parentBackdropImageTags?.firstOrNull()
@@ -212,7 +239,6 @@ fun BaseItemDto.toCard(): MediaCardItem {
         imageItemId = imageItemId,
         imageType = ImageType.PRIMARY,
         imageTag = tag,
-        artwork = shape,
         landscapeImage = landscapeImage,
         played = user?.played ?: false,
         resumeTicks = user?.playbackPositionTicks ?: 0L,

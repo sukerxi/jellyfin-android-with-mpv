@@ -121,17 +121,46 @@ class ItemRepository(
         )
     }
 
+    /**
+     * 每个库的「最近添加」。
+     *
+     * 服务端 `/Items/Latest` 不带类型时会把新加的单集、季和作品一起返回 —— 一行里
+     * 既有「第 9 集」（16:9 截图）又有「第 2 季」（2:3 海报），行高直接被撑乱。
+     * 因此固定只取作品层（Movie / Series），再在仓库层兜底过滤一次：旧服务端或反代
+     * 忽略 includeItemTypes 时也不会把单集放回卡片里。
+     *
+     * `groupItems` 必须显式传 false：部分服务端版本在「分组 + 类型过滤」组合下会返回
+     * 空结果，不传参数走默认值又会把单集归并行为带进来。
+     */
     suspend fun getLatest(parentId: UUID, limit: Int = 16): List<MediaCardItem> = withContext(Dispatchers.IO) {
-        apiClient.userLibraryApi.getLatestMedia(
-            GetLatestMediaRequest(
-                parentId = parentId,
-                userId = requireUserId(),
-                limit = limit,
-                imageTypeLimit = 1,
-                enableImageTypes = cardImageTypes,
-            ),
-        ).content.map { it.toCard() }
+        latestRequest(parentId, limit, includeItemTypes = latestItemTypes)
+            .map { it.toCard() }
+            .topLevelOnly()
+            .ifEmpty {
+                // 服务端忽略类型参数时可能返回空。退回不限类型的请求再本地过滤，
+                // 宁可多拉一点，也不要让整行「最近添加」凭空消失。
+                latestRequest(parentId, limit * LATEST_FALLBACK_FACTOR, includeItemTypes = null)
+                    .map { it.toCard() }
+                    .topLevelOnly()
+                    .take(limit)
+            }
     }
+
+    private suspend fun latestRequest(
+        parentId: UUID,
+        limit: Int,
+        includeItemTypes: Set<BaseItemKind>?,
+    ): List<BaseItemDto> = apiClient.userLibraryApi.getLatestMedia(
+        GetLatestMediaRequest(
+            parentId = parentId,
+            userId = requireUserId(),
+            limit = limit,
+            groupItems = false,
+            includeItemTypes = includeItemTypes,
+            imageTypeLimit = 1,
+            enableImageTypes = cardImageTypes,
+        ),
+    ).content
 
     suspend fun getDetail(itemId: UUID): ItemDetail = withContext(Dispatchers.IO) {
         apiClient.userLibraryApi.getItem(itemId = itemId, userId = requireUserId()).content.toDetail()
@@ -175,15 +204,15 @@ class ItemRepository(
                     userId = requireUserId(),
                     limit = limit,
                 ),
-            ).content.items.orEmpty().map(BaseItemDto::toCard)
+            ).content.items.orEmpty().map(BaseItemDto::toCard).topLevelOnly()
         }
 
     /**
      * 收藏列表。
      *
      * SDK 1.8 的 `UserLibraryApi` 只有"标记/取消标记"，没有列表接口，列表走
-     * `Items?isFavorite=true`。类型集和搜索一致：单集也能被收藏，把它排除掉会让
-     * "我明明收藏了"变成找不到。
+     * `Items?isFavorite=true`。这是唯一保留单集的列表：单集也能被收藏，把它排除掉
+     * 会让"我明明收藏了"变成找不到；网格整屏 2:3，单集卡回退到剧集海报不会撑乱行高。
      */
     suspend fun getFavoritesPage(startIndex: Int, limit: Int): ItemPage = withContext(Dispatchers.IO) {
         val result = apiClient.itemsApi.getItems(
@@ -191,7 +220,7 @@ class ItemRepository(
                 userId = requireUserId(),
                 recursive = true,
                 isFavorite = true,
-                includeItemTypes = searchableTypes,
+                includeItemTypes = favoriteItemTypes,
                 sortBy = listOf(ItemSortBy.SORT_NAME),
                 fields = emptySet(),
                 startIndex = startIndex,
@@ -241,13 +270,19 @@ class ItemRepository(
         Unit
     }
 
-    /** 全库搜索。一次拿 60 条：手机上没有"翻到第 10 页"的场景，够用且请求数最少。 */
+    /**
+     * 全库搜索。一次拿 60 条：手机上没有"翻到第 10 页"的场景，够用且请求数最少。
+     *
+     * 只搜作品层：不限类型时服务端会把「某剧」和它下面的每一集一起返回，海报墙里
+     * 就会混进「第 9 集」这种条目。想看某一集，从作品详情页的季 / 集列表进去，
+     * 比在搜索结果里翻更快。过滤同样做两层，服务端忽略参数时界面也不会跟着错。
+     */
     suspend fun search(term: String, limit: Int = 60): List<MediaCardItem> = withContext(Dispatchers.IO) {
         apiClient.itemsApi.getItems(
             GetItemsRequest(
                 userId = requireUserId(),
                 recursive = true,
-                includeItemTypes = searchableTypes,
+                includeItemTypes = topLevelItemTypes,
                 searchTerm = term,
                 limit = limit,
                 sortBy = listOf(ItemSortBy.SORT_NAME),
@@ -256,7 +291,7 @@ class ItemRepository(
                 imageTypeLimit = 1,
                 enableImageTypes = cardImageTypes,
             ),
-        ).content.items.orEmpty().map { it.toCard() }
+        ).content.items.orEmpty().map { it.toCard() }.topLevelOnly()
     }
 
     suspend fun getSeasons(seriesId: UUID): List<SeasonSummary> = withContext(Dispatchers.IO) {
@@ -406,18 +441,10 @@ class ItemRepository(
         )
 
         /**
-         * 搜索不按库收窄，但必须收窄类型：不加限制时服务端会把单集、季、章节一起返回来，
-         * 一条查询里既有"某剧"又有它下面的每一集，结果看上去像重复。
+         * 兜底请求把 limit 放大几倍：不限类型时前面几条可能全是新加的单集，本地过滤
+         * 掉之后凑不满一屏。只是首页一行，多取一点比留空行划算。
          */
-        val searchableTypes = setOf(
-            BaseItemKind.MOVIE,
-            BaseItemKind.SERIES,
-            BaseItemKind.EPISODE,
-            BaseItemKind.BOX_SET,
-            BaseItemKind.MUSIC_VIDEO,
-            BaseItemKind.VIDEO,
-            BaseItemKind.PLAYLIST,
-        )
+        const val LATEST_FALLBACK_FACTOR = 4
     }
 }
 

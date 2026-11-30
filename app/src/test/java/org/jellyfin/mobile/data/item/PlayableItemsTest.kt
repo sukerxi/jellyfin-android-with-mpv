@@ -101,7 +101,6 @@ class PlayableItemsTest {
         imageItemId = UUID.randomUUID(),
         imageType = ImageType.PRIMARY,
         imageTag = null,
-        artwork = ArtworkShape.POSTER,
         played = played,
         resumeTicks = 0L,
         durationTicks = null,

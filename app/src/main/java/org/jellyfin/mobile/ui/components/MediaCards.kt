@@ -67,8 +67,14 @@ fun MediaCard(
     item: MediaCardItem,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    /** 同一列表里的所有卡都用这个比例，避免 2:3 与 16:9 混排；零散单卡才走默认值。 */
-    shape: ArtworkShape = item.artwork,
+    /**
+     * 整屏统一比例，必填。
+     *
+     * 不给默认值是刻意的：以前默认跟 [MediaCardItem] 里「这张图自己的形状」走，
+     * 于是任何忘了传 shape 的页面都会把 2:3 海报和 16:9 截图混排、撑乱行高。现在
+     * 数据层不再携带形状，少传一个参数直接编译不过。
+     */
+    shape: ArtworkShape,
     width: Dp = if (shape == ArtworkShape.POSTER) PosterWidth else ThumbWidth,
     fillWidth: Boolean = false,
 ) {
