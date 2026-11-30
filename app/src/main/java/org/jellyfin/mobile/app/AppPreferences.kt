@@ -12,6 +12,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.mutablePreferencesOf
+import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -153,6 +154,20 @@ class AppPreferences(context: Context) {
             rawHiddenLibraries = it[KEY_HOME_SECTION_HIDDEN_LIBRARIES],
         )
     }
+
+    /**
+     * 每个媒体库各自的排序偏好，值由 UI 层的 `LibrarySortPreference` 序列化。
+     *
+     * 这里只按库 ID 存字符串：偏好 facade 不该反过来依赖界面枚举。键带库 ID 而不是
+     * 一个全局值，用户可以让电影库按年份、番剧库按添加日期，互不覆盖。
+     */
+    fun librarySort(libraryId: UUID): String? = snapshot[librarySortKey(libraryId)]
+
+    fun setLibrarySort(libraryId: UUID, raw: String) =
+        persistValue(librarySortKey(libraryId), raw)
+
+    private fun librarySortKey(libraryId: UUID) =
+        stringPreferencesKey(Constants.PREF_LIBRARY_SORT_PREFIX + libraryId)
 
     var ignoreWebViewChecks: Boolean
         get() = snapshot[KEY_IGNORE_WEBVIEW_CHECKS] ?: false

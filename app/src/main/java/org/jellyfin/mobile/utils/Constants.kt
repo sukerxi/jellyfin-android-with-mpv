@@ -51,6 +51,14 @@ object Constants {
     const val PREF_HOME_SECTION_HIDDEN = "pref_home_section_hidden"
     /** 首页不展示的媒体库 ID，逗号分隔；空串表示全部显示。 */
     const val PREF_HOME_SECTION_HIDDEN_LIBRARIES = "pref_home_section_hidden_libraries"
+
+    /**
+     * 媒体库排序偏好的键前缀，完整键是「前缀 + 库 ID」。
+     *
+     * 按库隔离：电影库按年份、番剧库按添加日期互不覆盖；换服务器后库 ID 不同，
+     * 旧设置也不会串到新服务器的库上。
+     */
+    const val PREF_LIBRARY_SORT_PREFIX = "pref_library_sort_"
     const val PREF_INSTANCE_URL = "pref_instance_url"
     const val PREF_IGNORE_BATTERY_OPTIMIZATIONS = "pref_ignore_battery_optimizations"
     const val PREF_IGNORE_WEBVIEW_CHECKS = "pref_ignore_webview_checks"

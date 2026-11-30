@@ -1,6 +1,5 @@
 package org.jellyfin.mobile.ui.screens.library
 
-import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
@@ -10,7 +9,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import org.jellyfin.mobile.R
+import org.jellyfin.mobile.app.AppPreferences
 import org.jellyfin.mobile.data.item.ItemRepository
 import org.jellyfin.mobile.data.item.LibraryFilterOptions
 import org.jellyfin.mobile.data.item.LibraryFilters
@@ -18,22 +17,10 @@ import org.jellyfin.mobile.data.item.libraryItemTypesFor
 import org.jellyfin.mobile.ui.screens.browse.BrowseContent
 import org.jellyfin.mobile.ui.screens.browse.BrowseUiState
 import org.jellyfin.sdk.model.api.CollectionType
-import org.jellyfin.sdk.model.api.ItemSortBy
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import timber.log.Timber
 import java.util.UUID
-
-/** 排序方式。顺序即菜单顺序：最常用的排在最前。 */
-enum class LibrarySort(
-    val sortBy: ItemSortBy,
-    @StringRes val labelRes: Int,
-) {
-    NAME(ItemSortBy.SORT_NAME, R.string.browse_sort_name),
-    DATE_ADDED(ItemSortBy.DATE_CREATED, R.string.browse_sort_date_added),
-    YEAR(ItemSortBy.PRODUCTION_YEAR, R.string.browse_sort_year),
-    RATING(ItemSortBy.COMMUNITY_RATING, R.string.browse_sort_rating),
-}
 
 /**
  * 媒体库网格。
@@ -44,9 +31,13 @@ enum class LibrarySort(
  *
  * 筛选与搜索都下推给服务端（见 `ItemRepository.getLibraryItems`），本地不筛：
  * 分页是服务端切好的，本地再筛会让"第 2 页"变成第 1 页的子集。
+ *
+ * 排序按库 ID 持久化：ViewModel 随页面销毁重建时把选择读回来，返回再进、杀掉进程
+ * 重开都不会退回默认名称排序。
  */
 class LibraryBrowseViewModel : ViewModel(), KoinComponent {
     private val repository: ItemRepository by inject()
+    private val preferences: AppPreferences by inject()
 
     private val _state = MutableStateFlow<BrowseUiState>(BrowseUiState.Loading)
     val state: StateFlow<BrowseUiState> = _state.asStateFlow()
@@ -86,20 +77,37 @@ class LibraryBrowseViewModel : ViewModel(), KoinComponent {
     fun load(libraryId: UUID, collectionType: CollectionType?) {
         // 同一个库重新组合（旋转、返回）不重载：列表已经在内存里。
         if (this.libraryId == libraryId && _state.value is BrowseUiState.Content) return
+        val switchedLibrary = this.libraryId != libraryId
         this.libraryId = libraryId
         this.collectionType = collectionType
+        if (switchedLibrary) {
+            // 排序从 DataStore 按库读回。顺手丢掉上一个库的筛选：否则进 B 库会带着
+            // A 库的年份条件，看起来像「这个库是空的」。
+            val saved = LibrarySortPreference.fromStored(preferences.librarySort(libraryId))
+            _sort.value = saved.sort
+            _ascending.value = saved.ascending
+            _filters.value = LibraryFilters.NONE
+            _filterOptions.value = null
+        }
         reload()
     }
 
     fun setSort(sort: LibrarySort) {
         if (_sort.value == sort) return
         _sort.value = sort
+        persistSort()
         reload()
     }
 
     fun toggleDirection() {
         _ascending.value = !_ascending.value
+        persistSort()
         reload()
+    }
+
+    private fun persistSort() {
+        val id = libraryId ?: return
+        preferences.setLibrarySort(id, LibrarySortPreference(_sort.value, _ascending.value).stored)
     }
 
     /** 面板点"应用"时一次性生效，避免勾一个类型就发一次请求。 */
