@@ -934,11 +934,21 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         }
     }
 
-    private fun reportPlaybackStop() {
+    /**
+     * @param positionTicksOverride 已经取好的停止位置。主要用于 [endPlayback]：那里必须在
+     *   调用 `stop()` 之前取位置，而 `stop()` 之后 [playerOrNull] 的位置已经归零。
+     * @param finished 调用前播放器是否已经播完。同样因为 `stop()` 会把状态改成 IDLE，
+     *   不能等到上报时再读 playbackState。
+     */
+    private fun reportPlaybackStop(
+        positionTicksOverride: Long? = null,
+        finished: Boolean = false,
+    ) {
         val mediaSource = mediaSourceOrNull as? RemoteJellyfinMediaSource ?: return
         val player = playerOrNull ?: return
-        val hasFinished = player.playbackState == Player.STATE_ENDED
-        val lastPositionTicks = when {
+        val hasFinished = finished ||
+            (positionTicksOverride == null && player.playbackState == Player.STATE_ENDED)
+        val lastPositionTicks = positionTicksOverride ?: when {
             hasFinished -> mediaSource.runTime.inWholeTicks
             else -> player.currentPosition.milliseconds.inWholeTicks
         }
@@ -1293,12 +1303,23 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
      * server and tears the player down, so the next session starts from a clean state.
      */
     fun endPlayback() {
+        // 必须先取位置再 stop()：stop() 会把播放器位置归零，之后再读 currentPosition
+        // 只能读到 0 —— 上报出去的"停止位置"就是 0 秒，服务端刚记下的续播进度会被
+        // 这一次上报清掉，表现是"看过一半退出，第二次进来还是从头开始"。
+        val player = playerOrNull
+        val wasEnded = player?.playbackState == Player.STATE_ENDED
+        val positionTicksAtStop = if (wasEnded) {
+            null
+        } else {
+            player?.currentPosition?.milliseconds?.inWholeTicks
+        }
+
         // The session state is dropped even when there is no player left to tear down:
         // playback may have ended on its own ([onPlayerStateChanged]) between the screen's
         // last check and this call.
-        if (playerOrNull != null) {
+        if (player != null) {
             stop()
-            reportPlaybackStop()
+            reportPlaybackStop(positionTicksOverride = positionTicksAtStop, finished = wasEnded)
             releasePlayer()
         }
         resetSessionState()
