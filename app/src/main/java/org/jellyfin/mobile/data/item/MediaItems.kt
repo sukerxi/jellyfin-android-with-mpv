@@ -29,6 +29,14 @@ data class MediaCardItem(
      * 翻字段，是为了「一张卡用哪张图」只有一处判断。
      */
     val landscapeImage: CardImage? = null,
+    /**
+     * 海报墙（2:3）里优先用的图。
+     *
+     * 对齐 jellyfin-web 的 `preferParentPoster`：「最近添加」会返回新加的某一集 / 某一季，
+     * 它们在海报墙里该显示所属剧集的竖海报，而不是把这一集的 16:9 截图裁成竖条。
+     * 继续观看那种横卡不用它 —— 那里要的就是「这一集」的画面。
+     */
+    val posterImage: CardImage? = null,
     val played: Boolean,
     val resumeTicks: Long,
     val durationTicks: Long?,
@@ -45,36 +53,7 @@ data class MediaCardItem(
  */
 enum class ArtworkShape { POSTER, THUMB }
 
-/**
- * 海报墙里的「作品层」类型。
- *
- * 单集（EPISODE）和季（SEASON）不属于这一层：它们和 Series / Movie 并排时，既有
- * 16:9 截图又有 2:3 海报，语义上也变成「一部剧」和「这一集」挤在同一屏。服务端下推
- * 类型与仓库层兜底过滤共用这一个集合，避免两处各写一份、各漏一个。
- */
-internal val topLevelItemTypes: Set<BaseItemKind> = setOf(
-    BaseItemKind.MOVIE,
-    BaseItemKind.SERIES,
-    BaseItemKind.BOX_SET,
-    BaseItemKind.PLAYLIST,
-    BaseItemKind.MUSIC_VIDEO,
-    BaseItemKind.VIDEO,
-)
-
-/** 收藏例外：单集也能被收藏，排除掉会让「我明明收藏了」变成找不到。 */
-internal val favoriteItemTypes: Set<BaseItemKind> = topLevelItemTypes + BaseItemKind.EPISODE
-
-/** 「最近添加」只展示作品本身；新加的一集或一季不该变成一张独立卡片。 */
-internal val latestItemTypes: Set<BaseItemKind> = setOf(BaseItemKind.MOVIE, BaseItemKind.SERIES)
-
-/**
- * 仓库层兜底：服务端版本或反代忽略 includeItemTypes 时，界面也不能跟着混排。
- * type 为空先保留 —— 插件条目可能不带类型，宁可多显示一张海报，也不要误删作品。
- */
-internal fun List<MediaCardItem>.topLevelOnly(): List<MediaCardItem> =
-    filter { it.type == null || it.type in topLevelItemTypes }
-
-/** 一张图在服务端的位置。横卡优先用真正的横图，避免把竖海报裁成一条。 */
+/** 一张图在服务端的位置：横卡用横图、海报墙用剧集海报，避免把图硬裁成另一种比例。 */
 data class CardImage(
     val itemId: UUID,
     val type: ImageType,
@@ -229,6 +208,17 @@ fun BaseItemDto.toCard(): MediaCardItem {
             CardImage(parentBackdropItemId ?: seriesId ?: id, ImageType.BACKDROP, parentBackdropTag)
         else -> null
     }
+    // 「最近添加」里混着新加的单集和季。海报墙沿用 web 的 preferParentPoster：显示
+    // 所属剧集的竖海报，标题仍保留「第 9 集 / S2 E9 · 剧名」，既不撑乱行高也不丢信息。
+    val isSeriesChild = isEpisode || type == BaseItemKind.SEASON
+    // seriesId 是 SDK（另一个模块）的属性，编译器不允许对跨模块属性做 smart cast，
+    // 先取到局部值再用。
+    val parentSeriesId = seriesId
+    val posterImage = if (isSeriesChild && parentSeriesId != null && seriesTag != null) {
+        CardImage(parentSeriesId, ImageType.PRIMARY, seriesTag)
+    } else {
+        null
+    }
 
     val user = userData
     return MediaCardItem(
@@ -240,6 +230,7 @@ fun BaseItemDto.toCard(): MediaCardItem {
         imageType = ImageType.PRIMARY,
         imageTag = tag,
         landscapeImage = landscapeImage,
+        posterImage = posterImage,
         played = user?.played ?: false,
         resumeTicks = user?.playbackPositionTicks ?: 0L,
         durationTicks = runTimeTicks,

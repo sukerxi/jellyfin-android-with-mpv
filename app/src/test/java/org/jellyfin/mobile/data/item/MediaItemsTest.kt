@@ -4,18 +4,16 @@ import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.ImageType
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
-import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.util.UUID
 
 /**
- * 16:9 卡片用哪张图。
+ * 横卡 / 海报墙各用哪张图。
  *
- * 继续观看 / 接下来整屏统一成横卡后，电影与特别篇不能再拿竖海报硬裁：优先用
- * Thumb / Backdrop，剧集则必须保留「这一集」自己的截图，不能被剧集的 backdrop
- * 顶掉。这几个用例把优先级钉死。
+ * 继续观看 / 接下来整屏 16:9，优先用 Thumb / Backdrop，剧集必须保留「这一集」自己的
+ * 截图；最近添加 / 搜索整屏 2:3，单集或季则对齐 jellyfin-web 的 `preferParentPoster`，
+ * 显示所属剧集的竖海报。两边各用各的候选图，谁也不会把另一种比例的图硬裁过来。
  */
 class MediaItemsTest {
 
@@ -69,37 +67,52 @@ class MediaItemsTest {
     }
 
     @Test
-    fun `poster walls never mix episodes or seasons with series and movies`() {
-        val cards = listOf(
-            dto(type = BaseItemKind.EPISODE, imageTags = mapOf(ImageType.PRIMARY to "shot")).toCard(),
-            dto(type = BaseItemKind.SEASON, imageTags = mapOf(ImageType.PRIMARY to "season")).toCard(),
-            dto(type = BaseItemKind.SERIES, imageTags = mapOf(ImageType.PRIMARY to "series")).toCard(),
-            dto(type = BaseItemKind.MOVIE, imageTags = mapOf(ImageType.PRIMARY to "movie")).toCard(),
-        )
+    fun `episode in a poster wall prefers its series poster`() {
+        val id = UUID.randomUUID()
+        val seriesId = UUID.randomUUID()
+        val card = dto(
+            id = id,
+            type = BaseItemKind.EPISODE,
+            imageTags = mapOf(ImageType.PRIMARY to "shot"),
+            seriesId = seriesId,
+            seriesPrimaryImageTag = "series-poster",
+        ).toCard()
 
-        assertEquals(
-            listOf(BaseItemKind.SERIES, BaseItemKind.MOVIE),
-            cards.topLevelOnly().map { it.type },
-        )
+        assertEquals(CardImage(seriesId, ImageType.PRIMARY, "series-poster"), card.posterImage)
+        // 横卡仍然要「这一集」的画面，不因海报墙的选择而改变。
+        assertEquals(CardImage(id, ImageType.PRIMARY, "shot"), card.landscapeImage)
     }
 
     @Test
-    fun `latest and search type sets exclude episodes and seasons`() {
-        assertEquals(setOf(BaseItemKind.MOVIE, BaseItemKind.SERIES), latestItemTypes)
-        assertTrue(topLevelItemTypes.none { it == BaseItemKind.EPISODE || it == BaseItemKind.SEASON })
-        assertTrue(BaseItemKind.BOX_SET in topLevelItemTypes)
+    fun `season in a poster wall also prefers its series poster`() {
+        val seriesId = UUID.randomUUID()
+        val card = dto(
+            type = BaseItemKind.SEASON,
+            seriesId = seriesId,
+            seriesPrimaryImageTag = "series-poster",
+        ).toCard()
+
+        assertEquals(CardImage(seriesId, ImageType.PRIMARY, "series-poster"), card.posterImage)
     }
 
     @Test
-    fun `favorites keep episodes but still exclude seasons`() {
-        assertTrue(BaseItemKind.EPISODE in favoriteItemTypes)
-        assertFalse(BaseItemKind.SEASON in favoriteItemTypes)
+    fun `movie keeps its own poster without a parent fallback`() {
+        val card = dto(
+            type = BaseItemKind.MOVIE,
+            imageTags = mapOf(ImageType.PRIMARY to "poster"),
+        ).toCard()
+
+        assertNull(card.posterImage)
     }
 
     @Test
-    fun `unknown item type stays visible rather than being dropped`() {
-        val card = dto(type = BaseItemKind.MOVIE).toCard().copy(type = null)
-        assertEquals(listOf(card), listOf(card).topLevelOnly())
+    fun `episode without a series poster falls back to the primary image`() {
+        val card = dto(
+            type = BaseItemKind.EPISODE,
+            imageTags = mapOf(ImageType.PRIMARY to "shot"),
+        ).toCard()
+
+        assertNull(card.posterImage)
     }
 
     private fun dto(
@@ -108,6 +121,8 @@ class MediaItemsTest {
         imageTags: Map<ImageType, String>? = null,
         backdropImageTags: List<String>? = null,
         parentBackdropImageTags: List<String>? = null,
+        seriesId: UUID? = null,
+        seriesPrimaryImageTag: String? = null,
     ): BaseItemDto = BaseItemDto(
         id = id,
         name = "item",
@@ -115,5 +130,7 @@ class MediaItemsTest {
         imageTags = imageTags,
         backdropImageTags = backdropImageTags,
         parentBackdropImageTags = parentBackdropImageTags,
+        seriesId = seriesId,
+        seriesPrimaryImageTag = seriesPrimaryImageTag,
     )
 }

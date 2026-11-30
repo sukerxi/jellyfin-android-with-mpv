@@ -81,8 +81,9 @@ fun MediaCard(
     val isPoster = shape == ArtworkShape.POSTER
     val aspect = if (isPoster) 2f / 3f else 16f / 9f
     val imageHeight = if (isPoster) width * 1.5f else width * 9f / 16f
-    // 16:9 卡优先用条目真正的横图；没有才退回主图（由 ContentScale.Crop 裁切）。
-    val image = if (isPoster) null else item.landscapeImage
+    // 海报墙优先用所属剧集的竖海报（单集/季），横卡优先用条目真正的横图；
+    // 都没有才回到主图，由 ContentScale.Crop 裁切。
+    val image = if (isPoster) item.posterImage else item.landscapeImage
 
     Column(
         modifier = modifier
