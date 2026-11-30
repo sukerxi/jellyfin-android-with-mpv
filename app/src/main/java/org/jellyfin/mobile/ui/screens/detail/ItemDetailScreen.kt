@@ -56,6 +56,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import org.jellyfin.mobile.R
+import org.jellyfin.mobile.data.item.ArtworkShape
 import org.jellyfin.mobile.data.item.ItemDetail
 import org.jellyfin.mobile.data.item.MediaCardItem
 import org.jellyfin.mobile.data.item.PersonCard
@@ -501,6 +502,7 @@ private fun CollectionSection(
                             onClick = { onItemClick(item) },
                             width = maxWidth,
                             fillWidth = true,
+                            shape = ArtworkShape.POSTER,
                         )
                     }
                 }

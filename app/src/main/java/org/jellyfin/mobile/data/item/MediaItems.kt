@@ -23,6 +23,13 @@ data class MediaCardItem(
     val imageType: ImageType,
     val imageTag: String?,
     val artwork: ArtworkShape,
+    /**
+     * 16:9 卡片要用的横图（Thumb / Backdrop / 剧集自己的截图）。
+     *
+     * 为空时回退到上面的主图，由客户端裁成 16:9。把候选图放在这里而不是在 Compose 里
+     * 翻字段，是为了「一张卡用哪张图」只有一处判断。
+     */
+    val landscapeImage: CardImage? = null,
     val played: Boolean,
     val resumeTicks: Long,
     val durationTicks: Long?,
@@ -30,12 +37,20 @@ data class MediaCardItem(
 )
 
 /**
- * 海报是 2:3，剧集缩略图是 16:9。
+ * 卡片外框比例：海报 2:3，剧集缩略图 16:9。
  *
- * 尺寸不能只看条目类型：剧集有自己截图时用 16:9，回退到剧集海报时又是 2:3，
- * 所以形状跟着"最终用了哪张图"走，而不是跟着类型走。
+ * 同一屏里绝不能混用两种比例：网格行高会被 2:3 的卡撑高，16:9 的卡下面留一大片
+ * 空白（继续观看「全部」页曾经就是这样）。所以由页面按内容类型统一指定一种，
+ * [MediaCardItem.artwork] 只作调用方没指定时的默认值。
  */
 enum class ArtworkShape { POSTER, THUMB }
+
+/** 一张图在服务端的位置。横卡优先用真正的横图，避免把竖海报裁成一条。 */
+data class CardImage(
+    val itemId: UUID,
+    val type: ImageType,
+    val tag: String?,
+)
 
 /** 媒体库（用户视图）。 */
 data class LibraryView(
@@ -174,6 +189,20 @@ fun BaseItemDto.toCard(): MediaCardItem {
     val isEpisode = type == BaseItemKind.EPISODE
     val shape = if (isEpisode && ownPrimaryTag != null) ArtworkShape.THUMB else ArtworkShape.POSTER
 
+    val thumbTag = imageTags?.get(ImageType.THUMB)
+    val ownBackdropTag = backdropImageTags?.firstOrNull()
+    val parentBackdropTag = parentBackdropImageTags?.firstOrNull()
+    // 剧集自己的 Primary 就是 16:9 截图，别让剧集的 backdrop 把它顶掉 ——
+    // 继续观看要看到的是「这一集」的画面。电影/特别篇没有截图时才依次找横图。
+    val landscapeImage = when {
+        isEpisode && ownPrimaryTag != null -> CardImage(id, ImageType.PRIMARY, ownPrimaryTag)
+        thumbTag != null -> CardImage(id, ImageType.THUMB, thumbTag)
+        ownBackdropTag != null -> CardImage(id, ImageType.BACKDROP, ownBackdropTag)
+        parentBackdropTag != null ->
+            CardImage(parentBackdropItemId ?: seriesId ?: id, ImageType.BACKDROP, parentBackdropTag)
+        else -> null
+    }
+
     val user = userData
     return MediaCardItem(
         id = id,
@@ -184,6 +213,7 @@ fun BaseItemDto.toCard(): MediaCardItem {
         imageType = ImageType.PRIMARY,
         imageTag = tag,
         artwork = shape,
+        landscapeImage = landscapeImage,
         played = user?.played ?: false,
         resumeTicks = user?.playbackPositionTicks ?: 0L,
         durationTicks = runTimeTicks,

@@ -21,6 +21,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import org.jellyfin.mobile.R
+import org.jellyfin.mobile.data.item.ArtworkShape
 import org.jellyfin.mobile.data.item.LibraryView
 import org.jellyfin.mobile.settings.HomeSection
 import org.jellyfin.mobile.ui.components.BrowseEmpty
@@ -112,30 +113,32 @@ fun HomeScreen(
                                         )
                                     }
 
-                                    HomeSection.RESUME -> item(key = "resume", contentType = "media_row") {
+                                    HomeSection.RESUME -> item(key = "resume", contentType = "media_row:thumb") {
                                         val title = stringResource(R.string.browse_continue_watching)
                                         MediaRow(
                                             title = title,
                                             items = content.resume,
                                             onItemClick = { onItemClick(it.id) },
                                             onMoreClick = { onOpenMore(ItemListKind.RESUME, title) },
+                                            shape = ArtworkShape.THUMB,
                                         )
                                     }
 
-                                    HomeSection.NEXT_UP -> item(key = "next_up", contentType = "media_row") {
+                                    HomeSection.NEXT_UP -> item(key = "next_up", contentType = "media_row:thumb") {
                                         val title = stringResource(R.string.browse_next_up)
                                         MediaRow(
                                             title = title,
                                             items = content.nextUp,
                                             onItemClick = { onItemClick(it.id) },
                                             onMoreClick = { onOpenMore(ItemListKind.NEXT_UP, title) },
+                                            shape = ArtworkShape.THUMB,
                                         )
                                     }
 
                                     HomeSection.LATEST -> items(
                                         items = content.latest,
                                         key = { it.library.id },
-                                        contentType = { "media_row" },
+                                        contentType = { "media_row:poster" },
                                     ) { latestSection ->
                                         MediaRow(
                                             title = latestSection.library.name,

@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import org.jellyfin.mobile.R
+import org.jellyfin.mobile.data.item.ArtworkShape
 import org.jellyfin.mobile.ui.components.BrowseEmpty
 import org.jellyfin.mobile.ui.components.BrowseError
 import org.jellyfin.mobile.ui.components.BrowseLoading
@@ -132,6 +133,7 @@ fun SearchScreen(
                                         onClick = { onItemClick(item.id) },
                                         width = maxWidth,
                                         fillWidth = true,
+                                        shape = ArtworkShape.POSTER,
                                     )
                                 }
                             }

@@ -67,12 +67,16 @@ fun MediaCard(
     item: MediaCardItem,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    width: Dp = if (item.artwork == ArtworkShape.POSTER) PosterWidth else ThumbWidth,
+    /** 同一列表里的所有卡都用这个比例，避免 2:3 与 16:9 混排；零散单卡才走默认值。 */
+    shape: ArtworkShape = item.artwork,
+    width: Dp = if (shape == ArtworkShape.POSTER) PosterWidth else ThumbWidth,
     fillWidth: Boolean = false,
 ) {
-    val isPoster = item.artwork == ArtworkShape.POSTER
+    val isPoster = shape == ArtworkShape.POSTER
     val aspect = if (isPoster) 2f / 3f else 16f / 9f
     val imageHeight = if (isPoster) width * 1.5f else width * 9f / 16f
+    // 16:9 卡优先用条目真正的横图；没有才退回主图（由 ContentScale.Crop 裁切）。
+    val image = if (isPoster) null else item.landscapeImage
 
     Column(
         modifier = modifier
@@ -89,9 +93,9 @@ fun MediaCard(
                 .background(MaterialTheme.colorScheme.surfaceVariant),
         ) {
             val request = rememberJellyfinImage(
-                itemId = item.imageItemId,
-                imageType = item.imageType,
-                tag = item.imageTag,
+                itemId = image?.itemId ?: item.imageItemId,
+                imageType = image?.type ?: item.imageType,
+                tag = image?.tag ?: item.imageTag,
                 width = width,
                 height = imageHeight,
             )
@@ -260,6 +264,8 @@ fun MediaRow(
     onItemClick: (MediaCardItem) -> Unit,
     modifier: Modifier = Modifier,
     onMoreClick: (() -> Unit)? = null,
+    /** 整行统一比例。继续观看 / 接下来传 [ArtworkShape.THUMB]。 */
+    shape: ArtworkShape = ArtworkShape.POSTER,
 ) {
     if (items.isEmpty()) return
     Column(modifier = modifier.fillMaxWidth()) {
@@ -268,8 +274,8 @@ fun MediaRow(
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            items(items = items, key = { it.id }, contentType = { MEDIA_CARD_TYPE }) { item ->
-                MediaCard(item = item, onClick = { onItemClick(item) })
+            items(items = items, key = { it.id }, contentType = { "$MEDIA_CARD_TYPE:$shape" }) { item ->
+                MediaCard(item = item, onClick = { onItemClick(item) }, shape = shape)
             }
         }
     }

@@ -19,6 +19,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import org.jellyfin.mobile.R
+import org.jellyfin.mobile.data.item.ArtworkShape
 import org.jellyfin.mobile.data.item.MediaCardItem
 import org.jellyfin.mobile.ui.components.BrowseEmpty
 import org.jellyfin.mobile.ui.components.BrowseError
@@ -81,6 +82,12 @@ fun ItemListScreen(
                         onItemClick = onItemClick,
                         onLoadMore = viewModel::loadMore,
                         modifier = modifier,
+                        // 继续观看/接下来是「进度清单」，以剧集横图为主，整屏 16:9；
+                        // 收藏/播放列表是海报墙，整屏 2:3。不让两种比例混在一格里。
+                        cardShape = when (kind) {
+                            ItemListKind.RESUME, ItemListKind.NEXT_UP -> ArtworkShape.THUMB
+                            ItemListKind.FAVORITES, ItemListKind.PLAYLISTS -> ArtworkShape.POSTER
+                        },
                     )
                 }
             }

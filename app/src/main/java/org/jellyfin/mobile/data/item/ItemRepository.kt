@@ -40,7 +40,13 @@ class ItemRepository(
     private val apiClient: ApiClient,
     private val apiClientController: ApiClientController,
 ) {
-    private val cardImageTypes = setOf(ImageType.PRIMARY)
+    /**
+     * 列表响应里要带回哪些图片 tag。
+     *
+     * 除了主图还要 Thumb / Backdrop：继续观看与「接下来」整屏用 16:9 横卡，
+     * 电影/特别篇得能拿到真正的横图，否则只能把竖海报硬裁成一条。
+     */
+    private val cardImageTypes = setOf(ImageType.PRIMARY, ImageType.THUMB, ImageType.BACKDROP)
 
     private suspend fun requireUserId(): UUID =
         apiClientController.loadSavedUser()?.userId ?: error("No signed-in user")
@@ -149,8 +155,7 @@ class ItemRepository(
             .firstOrNull()
             ?.people
             .orEmpty()
-            // Person 的 id 理论上不会为空，但模型上是可空的；没有 id 就拼不出头像地址。
-            .mapNotNull { person -> person.id?.let { id -> person.toCard(id) } }
+            .map { person -> person.toCard(person.id) }
             // 同一个人可能同时挂"演员/导演"两条，头像和名字重复出现只是噪音。
             .distinctBy { it.id }
             .take(MAX_PEOPLE)

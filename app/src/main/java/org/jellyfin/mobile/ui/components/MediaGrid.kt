@@ -20,6 +20,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import org.jellyfin.mobile.data.item.ArtworkShape
 import org.jellyfin.mobile.data.item.MediaCardItem
 
 /**
@@ -48,6 +49,8 @@ fun MediaGrid(
      * 一片空白里（新结果比旧的短时尤其明显）。
      */
     resetKey: Any? = null,
+    /** 整屏统一比例。继续观看 / 接下来传 [ArtworkShape.THUMB]，其余默认海报墙。 */
+    cardShape: ArtworkShape = ArtworkShape.POSTER,
 ) {
     val gridState = rememberLazyGridState()
 
@@ -69,15 +72,18 @@ fun MediaGrid(
 
     LazyVerticalGrid(
         state = gridState,
-        // 92dp 而不是 120dp：360dp 宽的机器放下 3 列（(360-32-24)/3 ≈ 101dp），
-        // 411dp 宽也还是 3 列但每张更大。按 120dp 算这里只剩 2 列，海报大到像平板。
-        columns = GridCells.Adaptive(minSize = 92.dp),
+        // 海报墙用 92dp：360dp 宽的机器放下 3 列（(360-32-24)/3 ≈ 101dp）。
+        // 16:9 横卡得再宽一倍才有意义 —— 92dp 宽只有 52dp 高，图看不清、标题全被截断，
+        // 而且会挤出 5~6 列。按 160dp 算：手机 2 列、宽屏/平板 3~4 列。
+        columns = GridCells.Adaptive(
+            minSize = if (cardShape == ArtworkShape.THUMB) 160.dp else 92.dp,
+        ),
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        items(items = items, key = { it.id }, contentType = { "media_card" }) { item ->
+        items(items = items, key = { it.id }, contentType = { "media_card:$cardShape" }) { item ->
             // 单元格宽度由列数决定，只有在这里量得出来 —— 图片要按这个宽度请求，
             // 否则 3 列屏会拉一张 4 列尺寸的图，滚动时解码开销白付。
             BoxWithConstraints {
@@ -86,6 +92,7 @@ fun MediaGrid(
                     onClick = { onItemClick(item) },
                     width = maxWidth,
                     fillWidth = true,
+                    shape = cardShape,
                 )
             }
         }
