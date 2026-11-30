@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Language
@@ -59,6 +60,7 @@ import org.jellyfin.mobile.ui.image.rememberJellyfinUserImage
 fun ProfileScreen(
     serverHostname: String,
     onOpenFavorites: () -> Unit,
+    onOpenPlaylists: () -> Unit,
     onOpenDownloads: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenWebInterface: () -> Unit,
@@ -95,6 +97,13 @@ fun ProfileScreen(
                         icon = Icons.Outlined.FavoriteBorder,
                         title = stringResource(R.string.browse_favorites),
                         onClick = onOpenFavorites,
+                    )
+                    // 播放列表紧随收藏：两者都是"我自己组织的内容"，和下面的下载/设置
+                    // 不是一类。
+                    ProfileEntry(
+                        icon = Icons.AutoMirrored.Outlined.PlaylistPlay,
+                        title = stringResource(R.string.browse_playlists),
+                        onClick = onOpenPlaylists,
                     )
                     ProfileEntry(
                         icon = Icons.Outlined.Download,

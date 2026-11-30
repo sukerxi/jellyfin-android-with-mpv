@@ -58,6 +58,7 @@ import org.jellyfin.mobile.app.StorageManager
 import org.jellyfin.mobile.downloads.DownloadMethod
 import org.jellyfin.mobile.player.mpv.MpvConfigManager
 import org.jellyfin.mobile.settings.ExternalPlayerPackage
+import org.jellyfin.mobile.settings.HomeSection
 import org.jellyfin.mobile.settings.VideoPlayerType
 import org.jellyfin.mobile.update.UpdateCheckResult
 import org.jellyfin.mobile.update.UpdateChannel
@@ -74,6 +75,7 @@ import org.jellyfin.mobile.utils.koinInject
 fun SettingsScreen(
     onBack: () -> Unit,
     onOpenMpvConfigEditor: () -> Unit,
+    onOpenHomeSections: () -> Unit,
     appPreferences: AppPreferences = koinInject(),
     storageManager: StorageManager = koinInject(),
     updateChecker: UpdateChecker = koinInject(),
@@ -136,6 +138,8 @@ fun SettingsScreen(
         .collectAsState(initial = appPreferences.silentUpdateDownload)
     val nativeBrowseEnabled by appPreferences.nativeBrowseEnabledFlow
         .collectAsState(initial = appPreferences.nativeBrowseEnabled)
+    val homeLayout by appPreferences.homeLayoutFlow
+        .collectAsState(initial = appPreferences.homeLayout)
 
     var choiceDialog by remember { mutableStateOf<ChoiceDialogState?>(null) }
     // 手动检查更新是网络操作：进行中禁止重复触发，并在行内显示状态而不是连弹两条提示。
@@ -222,6 +226,16 @@ fun SettingsScreen(
                         ),
                         checked = nativeBrowseEnabled,
                         onCheckedChange = { appPreferences.nativeBrowseEnabled = it },
+                    )
+                    ClickPreferenceRow(
+                        title = stringResource(R.string.pref_home_sections_title),
+                        summary = stringResource(
+                            R.string.pref_home_sections_summary,
+                            homeLayout.visibleCount,
+                            HomeSection.entries.size,
+                        ),
+                        enabled = nativeBrowseEnabled,
+                        onClick = onOpenHomeSections,
                     )
                     // 「打开网页界面」不在这里：兼容模式是低频入口，统一放在「我的」，
                     // 设置页只负责"用哪套界面"这个开关，避免同一件事有两个入口。

@@ -3,7 +3,9 @@ package org.jellyfin.mobile.ui.screens.detail
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -12,6 +14,7 @@ import kotlinx.coroutines.launch
 import org.jellyfin.mobile.data.item.ItemDetail
 import org.jellyfin.mobile.data.item.ItemRepository
 import org.jellyfin.mobile.data.item.MediaCardItem
+import org.jellyfin.mobile.data.item.PersonCard
 import org.jellyfin.mobile.data.item.SeasonSummary
 import org.jellyfin.mobile.events.ActivityEvent
 import org.jellyfin.mobile.events.ActivityEventHandler
@@ -34,6 +37,14 @@ data class DetailContent(
      * 混在一个字段里要靠 type 判断"这批到底是集还是合集里的片"，页面会到处写分支。
      */
     val children: List<MediaCardItem> = emptyList(),
+    /**
+     * 演职人员与相似推荐。
+     *
+     * 两者都是"有就显示、没有就不占地方"的可选段落：服务端没有演职人员数据、
+     * 或者条目太冷门算不出相似项，详情页仍然是一个完整可用的页面。
+     */
+    val people: List<PersonCard> = emptyList(),
+    val similar: List<MediaCardItem> = emptyList(),
 )
 
 sealed interface DetailUiState {
@@ -51,8 +62,8 @@ sealed interface DetailEvent {
  * 详情页状态。
  *
  * 剧集详情不是一个请求：主体、季列表、当前季的集列表是三次调用，而且集列表要跟着
- * 季选择变化。这里把它们合成一个状态，页面只负责画 —— 否则"切季时旧集还留在屏上"
- * 这种中间态会散在 UI 里。
+ * 季选择变化；演职人员与相似推荐是另外两个独立请求。这里把它们合成一个状态，
+ * 页面只负责画 —— 否则"切季时旧集还留在屏上"这种中间态会散在 UI 里。
  */
 class ItemDetailViewModel : ViewModel(), KoinComponent {
     private val repository: ItemRepository by inject()
@@ -72,7 +83,14 @@ class ItemDetailViewModel : ViewModel(), KoinComponent {
         viewModelScope.launch {
             _state.value = DetailUiState.Loading
             try {
-                val detail = repository.getDetail(itemId)
+                // 主体、演职人员、相似推荐互不依赖，三个请求并发；季/集要等主体回来
+                // 才知道该不该拉，只能排在后面。
+                val (detail, people, similar) = coroutineScope {
+                    val detailDeferred = async { repository.getDetail(itemId) }
+                    val peopleDeferred = async { optional("people") { repository.getPeople(itemId) } }
+                    val similarDeferred = async { optional("similar") { repository.getSimilar(itemId) } }
+                    Triple(detailDeferred.await(), peopleDeferred.await(), similarDeferred.await())
+                }
                 if (detail.type == BaseItemKind.SERIES) {
                     val seasons = repository.getSeasons(itemId)
                     // 默认落在第一个正片季。服务端会把"特别篇"（index 0）排在最前，
@@ -86,6 +104,8 @@ class ItemDetailViewModel : ViewModel(), KoinComponent {
                             selectedSeasonId = selected?.id,
                             episodes = episodes,
                             episodesLoading = false,
+                            people = people,
+                            similar = similar,
                         ),
                     )
                 } else {
@@ -97,6 +117,8 @@ class ItemDetailViewModel : ViewModel(), KoinComponent {
                             episodes = emptyList(),
                             episodesLoading = false,
                             children = loadChildren(detail),
+                            people = people,
+                            similar = similar,
                         ),
                     )
                 }
@@ -194,6 +216,21 @@ class ItemDetailViewModel : ViewModel(), KoinComponent {
     }
 
     private fun currentContent(): DetailContent? = (_state.value as? DetailUiState.Content)?.content
+
+    /**
+     * 可选段落：失败就当没有。
+     *
+     * 不能吞掉 [CancellationException] —— 离开页面时协程被取消，那不是"服务端没数据"；
+     * 吞掉会让上层继续在一个已经取消的作用域里干活。
+     */
+    private suspend fun <T> optional(section: String, block: suspend () -> List<T>): List<T> = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Timber.w(e, "Failed to load %s for detail", section)
+        emptyList()
+    }
 
     private fun updateDetail(transform: (ItemDetail) -> ItemDetail) {
         val content = currentContent() ?: return

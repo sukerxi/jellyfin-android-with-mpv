@@ -19,11 +19,11 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import org.jellyfin.mobile.R
+import org.jellyfin.mobile.data.item.MediaCardItem
 import org.jellyfin.mobile.ui.components.BrowseEmpty
 import org.jellyfin.mobile.ui.components.BrowseError
 import org.jellyfin.mobile.ui.components.BrowseLoading
 import org.jellyfin.mobile.ui.components.MediaGrid
-import java.util.UUID
 
 /**
  * 一个平铺的条目网格：首页横向行的"全部"（继续观看 / 接下来）、以及「我的收藏」。
@@ -37,7 +37,7 @@ fun ItemListScreen(
     kind: ItemListKind,
     title: String,
     onBack: () -> Unit,
-    onItemClick: (UUID) -> Unit,
+    onItemClick: (MediaCardItem) -> Unit,
     viewModel: ItemListViewModel = viewModel(),
 ) {
     LaunchedEffect(kind) { viewModel.load(kind) }

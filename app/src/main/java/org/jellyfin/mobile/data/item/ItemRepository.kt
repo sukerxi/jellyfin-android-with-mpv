@@ -4,8 +4,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jellyfin.mobile.app.ApiClientController
 import org.jellyfin.sdk.api.client.ApiClient
-import org.jellyfin.sdk.api.client.extensions.imageApi
+import org.jellyfin.sdk.api.client.extensions.filterApi
 import org.jellyfin.sdk.api.client.extensions.itemsApi
+import org.jellyfin.sdk.api.client.extensions.libraryApi
 import org.jellyfin.sdk.api.client.extensions.playStateApi
 import org.jellyfin.sdk.api.client.extensions.tvShowsApi
 import org.jellyfin.sdk.api.client.extensions.userLibraryApi
@@ -23,6 +24,7 @@ import org.jellyfin.sdk.model.api.request.GetLatestMediaRequest
 import org.jellyfin.sdk.model.api.request.GetNextUpRequest
 import org.jellyfin.sdk.model.api.request.GetResumeItemsRequest
 import org.jellyfin.sdk.model.api.request.GetSeasonsRequest
+import org.jellyfin.sdk.model.api.request.GetSimilarItemsRequest
 import java.util.UUID
 
 /**
@@ -113,6 +115,48 @@ class ItemRepository(
     suspend fun getDetail(itemId: UUID): ItemDetail = withContext(Dispatchers.IO) {
         apiClient.userLibraryApi.getItem(itemId = itemId, userId = requireUserId()).content.toDetail()
     }
+
+    /**
+     * 演职人员。
+     *
+     * `getItem` 不接受 `fields` 参数，服务端就不会返回 `People`，所以这里单独走一次
+     * `Items?ids=`，只要这一个字段。没有演职人员不该让整个详情页失败，因此返回空表
+     * 而不是抛异常由调用方兜底 —— 兜底逻辑写在这里一次，页面里就不用到处 try。
+     */
+    suspend fun getPeople(itemId: UUID): List<PersonCard> = withContext(Dispatchers.IO) {
+        apiClient.itemsApi.getItems(
+            GetItemsRequest(
+                userId = requireUserId(),
+                ids = listOf(itemId),
+                fields = setOf(ItemFields.PEOPLE),
+            ),
+        ).content.items.orEmpty()
+            .firstOrNull()
+            ?.people
+            .orEmpty()
+            // Person 的 id 理论上不会为空，但模型上是可空的；没有 id 就拼不出头像地址。
+            .mapNotNull { person -> person.id?.let { id -> person.toCard(id) } }
+            // 同一个人可能同时挂"演员/导演"两条，头像和名字重复出现只是噪音。
+            .distinctBy { it.id }
+            .take(MAX_PEOPLE)
+    }
+
+    /**
+     * 相似推荐。
+     *
+     * 服务端按类型/标签/同系列算，我们没有同等信息，不本地兜底：结果为空就不显示
+     * 这一行，而不是拿"同一分类的最新片"冒充相似。
+     */
+    suspend fun getSimilar(itemId: UUID, limit: Int = 12): List<MediaCardItem> =
+        withContext(Dispatchers.IO) {
+            apiClient.libraryApi.getSimilarItems(
+                GetSimilarItemsRequest(
+                    itemId = itemId,
+                    userId = requireUserId(),
+                    limit = limit,
+                ),
+            ).content.items.orEmpty().map(BaseItemDto::toCard)
+        }
 
     /**
      * 收藏列表。
@@ -248,8 +292,10 @@ class ItemRepository(
     }
 
     /**
-     * 媒体库分页。第一版只被 P1 的网格用到，放在这里是为了让"排序/筛选参数怎么拼"
-     * 只有一处实现；页面只负责把用户的选择传进来。
+     * 媒体库分页。
+     *
+     * 排序/筛选参数怎么拼只在这一处实现，页面只负责把用户的选择传进来。
+     * 筛选全部交给服务端：分页是服务端切好的，本地再筛一遍会让页码和总数对不上。
      */
     suspend fun getLibraryItems(
         libraryId: UUID,
@@ -259,6 +305,9 @@ class ItemRepository(
         sortBy: ItemSortBy = ItemSortBy.SORT_NAME,
         descending: Boolean = false,
         genres: Collection<String> = emptyList(),
+        years: Collection<Int> = emptyList(),
+        tags: Collection<String> = emptyList(),
+        played: Boolean? = null,
         searchTerm: String? = null,
     ): ItemPage = withContext(Dispatchers.IO) {
         val result = apiClient.itemsApi.getItems(
@@ -271,6 +320,10 @@ class ItemRepository(
                 sortOrder = listOf(if (descending) SortOrder.DESCENDING else SortOrder.ASCENDING),
                 fields = emptySet(),
                 genres = genres,
+                years = years,
+                tags = tags,
+                // 三态：null 不传（服务端当"不限"），true/false 才是真的筛。
+                isPlayed = played,
                 searchTerm = searchTerm,
                 startIndex = startIndex,
                 limit = limit,
@@ -285,7 +338,33 @@ class ItemRepository(
         )
     }
 
+    /**
+     * 某个库可用的筛选项（类型/年份/标签）。
+     *
+     * 走 `Items/Filters`（legacy 版）：新版 `QueryFilters` 只给类型和标签，年份在 legacy
+     * 里才有 —— 而年份恰恰是媒体库最常用的一个筛选维度。
+     */
+    suspend fun getLibraryFilterOptions(
+        libraryId: UUID,
+        types: Set<BaseItemKind>,
+    ): LibraryFilterOptions = withContext(Dispatchers.IO) {
+        val result = apiClient.filterApi.getQueryFiltersLegacy(
+            userId = requireUserId(),
+            parentId = libraryId,
+            includeItemTypes = types,
+        ).content
+        LibraryFilterOptions(
+            genres = result.genres.orEmpty().sorted(),
+            // 年份降序：找"今年的新片"是主要用法，从最早的年份开始翻没有意义。
+            years = result.years.orEmpty().sortedDescending(),
+            tags = result.tags.orEmpty().sorted(),
+        )
+    }
+
     private companion object {
+        /** 详情页横向滚动，再多也没人翻到底；服务端返回的第一批通常正是主要演员。 */
+        const val MAX_PEOPLE = 16
+
         val videoLibraries = setOf(
             CollectionType.MOVIES,
             CollectionType.TVSHOWS,

@@ -435,6 +435,7 @@
     <string name="browse_continue_watching">继续观看</string>
     <string name="browse_next_up">接下来</string>
     <string name="browse_my_media">我的媒体</string>
+    <string name="browse_recently_added">最近添加</string>
     <string name="browse_latest">最近添加</string>
     <string name="browse_empty">这里还没有内容</string>
     <string name="browse_error">这一页没能加载出来</string>
@@ -466,6 +467,21 @@
     <string name="pref_native_browse_title">使用原生浏览界面（实验）</string>
     <string name="pref_native_browse_summary_on">媒体库、详情与搜索走原生界面</string>
     <string name="pref_native_browse_summary_off">使用网页界面</string>
+    <string name="pref_home_sections_title">首页分区</string>
+    <string name="pref_home_sections_summary">显示 %1$d / %2$d 个分区</string>
+    <string name="pref_home_sections_hint">关闭开关即可隐藏该分区，用箭头调整顺序。此布局仅保存在本设备。</string>
+    <string name="pref_home_sections_reset">重置</string>
+    <string name="pref_home_sections_move_up">上移</string>
+    <string name="pref_home_sections_move_down">下移</string>
+    <string name="pref_home_section_libraries_summary">媒体库入口</string>
+    <string name="pref_home_section_resume_summary">已开始观看的影片与剧集</string>
+    <string name="pref_home_section_next_up_summary">下一集待看</string>
+    <string name="pref_home_section_latest_summary">各媒体库最新入库的内容</string>
+    <string name="pref_home_libraries_title">首页展示的媒体库</string>
+    <string name="pref_home_libraries_hint">关掉某个库后，首页不再显示它的磁贴和「最近添加」；随时可以在这里重新打开。</string>
+    <string name="pref_home_libraries_loading">正在读取媒体库…</string>
+    <string name="pref_home_libraries_empty">没有可在首页展示的媒体库。</string>
+    <string name="pref_home_libraries_error">媒体库列表没能加载出来。</string>
     <string name="pref_web_compat_title">打开网页界面</string>
     <string name="pref_web_compat_summary">直播、书籍与服务器后台只在网页版提供</string>
 
@@ -477,6 +493,20 @@
     <string name="browse_sort_rating">评分</string>
     <string name="browse_sort_ascending">升序</string>
     <string name="browse_sort_descending">降序</string>
+    <string name="browse_filter">筛选</string>
+    <string name="browse_filter_apply">应用</string>
+    <string name="browse_filter_apply_count">应用（%1$d）</string>
+    <string name="browse_filter_reset">重置</string>
+    <string name="browse_filter_watch_state">观看状态</string>
+    <string name="browse_filter_all">全部</string>
+    <string name="browse_filter_unplayed">未看</string>
+    <string name="browse_filter_played">已看</string>
+    <string name="browse_filter_genres">类型</string>
+    <string name="browse_filter_years">年份</string>
+    <string name="browse_filter_tags">标签</string>
+    <string name="browse_filter_empty_options">这个媒体库没有可用的筛选项</string>
+    <string name="browse_filter_no_results">没有符合条件的内容</string>
+    <string name="browse_search_in_library">在当前媒体库内搜索</string>
 
     <!-- 搜索 -->
     <string name="browse_search">搜索</string>
@@ -493,7 +523,20 @@
     <string name="browse_mark_unplayed">标记为未看</string>
     <string name="browse_play_from_start">从头播放</string>
     <string name="browse_action_failed">操作失败，请稍后重试</string>
+    <string name="browse_refresh_failed">刷新失败，请稍后重试</string>
     <string name="browse_see_all">全部</string>
+    <string name="browse_cast">演职人员</string>
+    <string name="browse_similar">相似推荐</string>
+
+    <!-- 播放列表 -->
+    <string name="browse_playlists">播放列表</string>
+    <string name="playlist_play_all">全部播放</string>
+    <string name="playlist_item_count">%1$d 项</string>
+    <string name="playlist_item_menu">条目操作</string>
+    <string name="playlist_remove_action">从播放列表移除</string>
+    <string name="playlist_remove_title">从播放列表移除？</string>
+    <string name="playlist_remove_message">“%1$s”将从这个播放列表中移除，媒体文件本身不会被删除。</string>
+    <string name="playlist_remove_failed">移除失败，请稍后重试</string>
 
     <!-- 底部导航与「我的」 -->
     <string name="nav_home">首页</string>

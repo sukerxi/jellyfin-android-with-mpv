@@ -21,7 +21,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import org.jellyfin.mobile.data.item.MediaCardItem
-import java.util.UUID
 
 /**
  * 海报网格，带"滚到底自动加载下一页"。
@@ -29,17 +28,32 @@ import java.util.UUID
  * 媒体库、继续观看的"全部"页、搜索结果的布局其实是同一个：同样的列宽、同样的
  * 预取阈值、同样的加载指示器。放在这里是为了这些数字只有一处 —— 复制一份出去，
  * 改列宽时必然漏掉另一个页面。
+ *
+ * 点击回调把整个 [MediaCardItem] 交出去而不是只有 id：目的地取决于条目类型
+ * （播放列表要点进播放列表页，其他条目进详情页），路由判断留在导航层，
+ * 网格本身不需要知道有哪些页面。
  */
 @Composable
 fun MediaGrid(
     items: List<MediaCardItem>,
     loadingMore: Boolean,
     endReached: Boolean,
-    onItemClick: (UUID) -> Unit,
+    onItemClick: (MediaCardItem) -> Unit,
     onLoadMore: () -> Unit,
     modifier: Modifier = Modifier,
+    /**
+     * 变化时把网格滚回顶部。
+     *
+     * 筛选/搜索换了结果集之后，原来的滚动位置对应的是另一批内容 —— 不回顶会落在
+     * 一片空白里（新结果比旧的短时尤其明显）。
+     */
+    resetKey: Any? = null,
 ) {
     val gridState = rememberLazyGridState()
+
+    LaunchedEffect(resetKey) {
+        if (resetKey != null) gridState.scrollToItem(0)
+    }
 
     // 预取阈值按"剩下 2 行"算：一屏 4 行，滑到倒数第二行时下一页通常已经回来了。
     LaunchedEffect(gridState, items.size, endReached) {
@@ -69,7 +83,7 @@ fun MediaGrid(
             BoxWithConstraints {
                 MediaCard(
                     item = item,
-                    onClick = { onItemClick(item.id) },
+                    onClick = { onItemClick(item) },
                     width = maxWidth,
                     fillWidth = true,
                 )

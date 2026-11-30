@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import org.jellyfin.mobile.data.item.ItemPage
 import org.jellyfin.mobile.data.item.ItemRepository
+import org.jellyfin.mobile.data.playlist.PlaylistRepository
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import timber.log.Timber
@@ -26,6 +27,14 @@ enum class ItemListKind {
     RESUME,
     NEXT_UP,
     FAVORITES,
+
+    /**
+     * 账号下的全部播放列表。
+     *
+     * 入口在「我的」，数据源在 [PlaylistRepository] —— 但页面形态和收藏完全一样
+     * （一行一张卡、可翻页），所以复用同一个屏幕和状态机，只有取数走不同的仓库。
+     */
+    PLAYLISTS,
     ;
 
     companion object {
@@ -35,6 +44,7 @@ enum class ItemListKind {
 
 class ItemListViewModel : ViewModel(), KoinComponent {
     private val repository: ItemRepository by inject()
+    private val playlistRepository: PlaylistRepository by inject()
 
     private val _state = MutableStateFlow<BrowseUiState>(BrowseUiState.Loading)
     val state: StateFlow<BrowseUiState> = _state.asStateFlow()
@@ -157,6 +167,8 @@ class ItemListViewModel : ViewModel(), KoinComponent {
         ItemListKind.RESUME -> repository.getResumePage(startIndex = startIndex, limit = PAGE_SIZE)
         ItemListKind.NEXT_UP -> repository.getNextUpPage(startIndex = startIndex, limit = PAGE_SIZE)
         ItemListKind.FAVORITES -> repository.getFavoritesPage(startIndex = startIndex, limit = PAGE_SIZE)
+        ItemListKind.PLAYLISTS ->
+            playlistRepository.getPlaylists(startIndex = startIndex, limit = PAGE_SIZE)
     }
 
     private companion object {

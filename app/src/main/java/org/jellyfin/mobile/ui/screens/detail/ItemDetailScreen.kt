@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -57,10 +58,12 @@ import coil3.compose.AsyncImage
 import org.jellyfin.mobile.R
 import org.jellyfin.mobile.data.item.ItemDetail
 import org.jellyfin.mobile.data.item.MediaCardItem
+import org.jellyfin.mobile.data.item.PersonCard
 import org.jellyfin.mobile.data.item.SeasonSummary
 import org.jellyfin.mobile.ui.components.BrowseError
 import org.jellyfin.mobile.ui.components.BrowseLoading
 import org.jellyfin.mobile.ui.components.MediaCard
+import org.jellyfin.mobile.ui.components.MediaRow
 import org.jellyfin.mobile.ui.components.SectionTitle
 import org.jellyfin.mobile.ui.components.SnackbarController
 import org.jellyfin.mobile.ui.image.rememberJellyfinImage
@@ -73,6 +76,11 @@ import java.util.UUID
 fun ItemDetailScreen(
     itemId: UUID,
     onBack: () -> Unit,
+    /**
+     * 打开另一个条目（相似推荐）。与播放分开：相似项点进去是"看看这部是什么"，
+     * 而不是立刻起播。
+     */
+    onItemClick: (UUID) -> Unit = {},
     /**
      * 每次播放器关闭都会变。播放器是盖在详情页上的浮层，不改变路由，所以详情页
      * 拿不到"回到前台"的生命周期回调，只能靠这个计数知道该重新拉一次。
@@ -117,6 +125,7 @@ fun ItemDetailScreen(
                 onToggleFavorite = viewModel::toggleFavorite,
                 onTogglePlayed = viewModel::togglePlayed,
                 onSeasonSelected = viewModel::selectSeason,
+                onItemClick = onItemClick,
             )
         }
 
@@ -146,6 +155,7 @@ private fun DetailBody(
     onToggleFavorite: () -> Unit,
     onTogglePlayed: () -> Unit,
     onSeasonSelected: (UUID) -> Unit,
+    onItemClick: (UUID) -> Unit,
 ) {
     val detail = content.detail
     LazyColumn(
@@ -171,6 +181,13 @@ private fun DetailBody(
                 onToggleFavorite = onToggleFavorite,
                 onTogglePlayed = onTogglePlayed,
             )
+        }
+        // 演职人员紧跟简介：网页版也是这个位置，看完"这是什么"自然会想知道"谁演的"。
+        // 没有数据（家庭视频、老片）时整段不出现，不留一个空标题。
+        if (content.people.isNotEmpty()) {
+            item(key = "cast") {
+                CastRow(people = content.people)
+            }
         }
         if (content.children.isNotEmpty()) {
             item(key = "collection") {
@@ -200,6 +217,16 @@ private fun DetailBody(
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                     )
                 }
+            }
+        }
+        // 相似推荐放最后：它是"看完了，接下来看什么"，天然属于页面尾部。
+        if (content.similar.isNotEmpty()) {
+            item(key = "similar") {
+                MediaRow(
+                    title = stringResource(R.string.browse_similar),
+                    items = content.similar,
+                    onItemClick = { onItemClick(it.id) },
+                )
             }
         }
     }
@@ -240,6 +267,88 @@ private fun Backdrop(detail: ItemDetail) {
                     ),
                 ),
         )
+    }
+}
+
+private val CastAvatarSize = 64.dp
+private val CastCardWidth = 76.dp
+
+/**
+ * 演职人员。
+ *
+ * 横向滚动而不是分页网格：一屏露四个人，"瞄一眼有谁"比"翻完整份名单"更接近实际用法。
+ * 头像用圆形：人物照基本都是方形的半身像，套 2:3 海报比例会把人脸裁掉一半。
+ */
+@Composable
+private fun CastRow(people: List<PersonCard>) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        SectionTitle(text = stringResource(R.string.browse_cast))
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            items(items = people, key = { it.id }) { person ->
+                CastCard(person)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CastCard(person: PersonCard) {
+    Column(
+        modifier = Modifier.width(CastCardWidth),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(CastAvatarSize)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+            contentAlignment = Alignment.Center,
+        ) {
+            val request = rememberJellyfinImage(
+                itemId = person.id,
+                imageType = ImageType.PRIMARY,
+                tag = person.imageTag,
+                width = CastAvatarSize,
+                height = CastAvatarSize,
+            )
+            if (request != null) {
+                AsyncImage(
+                    model = request,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                // 没有头像的人不少（老片、纪录片）。用名字首字占位：一排相同的灰圈
+                // 扫读时完全分不出谁是谁。
+                Text(
+                    text = person.name.take(1),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = person.name,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.bodySmall,
+            textAlign = TextAlign.Center,
+        )
+        person.role?.let { role ->
+            Text(
+                text = role,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
     }
 }
 

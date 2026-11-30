@@ -79,6 +79,7 @@ class SettingsHarnessActivity : ComponentActivity() {
                 SettingsScreen(
                     onBack = {},
                     onOpenMpvConfigEditor = {},
+                    onOpenHomeSections = {},
                 )
             }
         }

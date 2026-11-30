@@ -25,6 +25,7 @@ import org.jellyfin.mobile.player.mediasegments.MediaSegmentAction
 import org.jellyfin.mobile.player.mediasegments.toMediaSegmentActionsString
 import org.jellyfin.mobile.preferences.appPreferencesDataStore
 import org.jellyfin.mobile.settings.ExternalPlayerPackage
+import org.jellyfin.mobile.settings.HomeLayout
 import org.jellyfin.mobile.settings.VideoPlayerType
 import org.jellyfin.mobile.utils.Constants
 import org.jellyfin.sdk.model.api.MediaSegmentType
@@ -113,6 +114,45 @@ class AppPreferences(context: Context) {
         set(value) = persistValue(KEY_NATIVE_BROWSE, value)
     val nativeBrowseEnabledFlow: Flow<Boolean> =
         preferenceFlow(KEY_NATIVE_BROWSE, true)
+
+    /**
+     * 首页布局（分区顺序 + 显隐 + 首页不展示的媒体库）。
+     *
+     * 只存在本机：jellyfin-web 的同类设置也在浏览器 localStorage 里，按设备保存是
+     * 两套界面一致的行为，不需要服务端往返。写入时顺序、隐藏集合与隐藏库一次落盘，
+     * 避免 DataStore 先发一个"顺序已改、其余未改"的中间态。
+     */
+    var homeLayout: HomeLayout
+        get() = HomeLayout.fromStored(
+            rawOrder = snapshot[KEY_HOME_SECTION_ORDER],
+            rawHidden = snapshot[KEY_HOME_SECTION_HIDDEN],
+            rawHiddenLibraries = snapshot[KEY_HOME_SECTION_HIDDEN_LIBRARIES],
+        )
+        set(value) {
+            val order = value.storedOrder
+            val hidden = value.storedHidden
+            val hiddenLibraries = value.storedHiddenLibraries
+            synchronized(writeLock) {
+                snapshot[KEY_HOME_SECTION_ORDER] = order
+                snapshot[KEY_HOME_SECTION_HIDDEN] = hidden
+                snapshot[KEY_HOME_SECTION_HIDDEN_LIBRARIES] = hiddenLibraries
+            }
+            scope.launch {
+                dataStore.edit { preferences ->
+                    preferences[KEY_HOME_SECTION_ORDER] = order
+                    preferences[KEY_HOME_SECTION_HIDDEN] = hidden
+                    preferences[KEY_HOME_SECTION_HIDDEN_LIBRARIES] = hiddenLibraries
+                }
+            }
+        }
+
+    val homeLayoutFlow: Flow<HomeLayout> = dataStore.data.map {
+        HomeLayout.fromStored(
+            rawOrder = it[KEY_HOME_SECTION_ORDER],
+            rawHidden = it[KEY_HOME_SECTION_HIDDEN],
+            rawHiddenLibraries = it[KEY_HOME_SECTION_HIDDEN_LIBRARIES],
+        )
+    }
 
     var ignoreWebViewChecks: Boolean
         get() = snapshot[KEY_IGNORE_WEBVIEW_CHECKS] ?: false
@@ -328,6 +368,12 @@ class AppPreferences(context: Context) {
             booleanPreferencesKey(Constants.PREF_IGNORE_BATTERY_OPTIMIZATIONS)
         private val KEY_NATIVE_BROWSE =
             booleanPreferencesKey(Constants.PREF_NATIVE_BROWSE)
+        private val KEY_HOME_SECTION_ORDER =
+            stringPreferencesKey(Constants.PREF_HOME_SECTION_ORDER)
+        private val KEY_HOME_SECTION_HIDDEN =
+            stringPreferencesKey(Constants.PREF_HOME_SECTION_HIDDEN)
+        private val KEY_HOME_SECTION_HIDDEN_LIBRARIES =
+            stringPreferencesKey(Constants.PREF_HOME_SECTION_HIDDEN_LIBRARIES)
         private val KEY_IGNORE_WEBVIEW_CHECKS =
             booleanPreferencesKey(Constants.PREF_IGNORE_WEBVIEW_CHECKS)
         private val KEY_IGNORE_BLUETOOTH_PERMISSION =

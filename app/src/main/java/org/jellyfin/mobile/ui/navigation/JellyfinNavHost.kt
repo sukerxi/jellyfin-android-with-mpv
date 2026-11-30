@@ -5,12 +5,13 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -22,7 +23,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -52,14 +52,17 @@ import org.jellyfin.mobile.ui.screens.home.HomeScreen
 import org.jellyfin.mobile.ui.screens.library.LibraryBrowseScreen
 import org.jellyfin.mobile.ui.screens.login.LoginScreen
 import org.jellyfin.mobile.ui.screens.player.PlayerScreen
+import org.jellyfin.mobile.ui.screens.playlist.PlaylistDetailScreen
 import org.jellyfin.mobile.ui.screens.profile.ProfileScreen
 import org.jellyfin.mobile.ui.screens.search.SearchScreen
+import org.jellyfin.mobile.ui.screens.settings.HomeSectionsScreen
 import org.jellyfin.mobile.ui.screens.settings.MpvConfigEditorScreen
 import org.jellyfin.mobile.ui.screens.settings.SettingsScreen
 import org.jellyfin.mobile.ui.screens.web.WebViewHost
 import org.jellyfin.mobile.ui.screens.web.WebViewHostState
 import org.jellyfin.mobile.utils.koinInject
 import org.jellyfin.mobile.webapp.WebCredentialsProvider
+import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.mobile.webapp.WebappFunctionChannel
 import org.jellyfin.sdk.model.api.CollectionType
 import org.jellyfin.sdk.model.serializer.toUUIDOrNull
@@ -72,11 +75,14 @@ object Routes {
     const val WEB = "web"
     const val DOWNLOADS = "downloads"
     const val SETTINGS = "settings"
+    const val HOME_SECTIONS = "home_sections"
     const val MPV_CONFIG_EDITOR = "mpv_config_editor"
     const val ITEM_DETAIL = "item/{itemId}"
     const val LIBRARY = "library/{libraryId}?title={title}&collectionType={collectionType}"
     const val MORE = "more/{kind}?title={title}"
     const val FAVORITES = "favorites"
+    const val PLAYLISTS = "playlists"
+    const val PLAYLIST_DETAIL = "playlist/{playlistId}?title={title}"
     const val SEARCH = "search"
     const val PROFILE = "profile"
 
@@ -85,6 +91,15 @@ object Routes {
     /** "全部"页只需要知道翻哪种列表，标题沿用入口那一行，避免两处各写一份文案。 */
     fun more(kind: ItemListKind, title: String): String =
         "more/${kind.name}?title=${Uri.encode(title)}"
+
+    /**
+     * 播放列表详情。
+     *
+     * 名字走查询参数：列表页手里已经有它，再打一次 `getPlaylist` 只为了顶栏那行字
+     * 不划算。深链进来时为空，页面会退回通用标题。
+     */
+    fun playlist(playlistId: UUID, title: String): String =
+        "playlist/$playlistId?title=${Uri.encode(title)}"
 
     /**
      * 库名走查询参数：进页面立刻要显示标题，为它多打一次 `getItem` 换不来什么。
@@ -308,33 +323,26 @@ fun JellyfinNavHost(
         }
 
         // 一级页底部挂导航条，其余页面（详情/库/设置）让 NavHost 占满整屏。
-        // contentWindowInsets 置空：状态栏由各页自己的 Scaffold 处理，这里只负责底栏，
-        // 否则会变成「外层让一次系统栏、内层再让一次」。
+        //
+        // 这里刻意不用 Scaffold：Scaffold 的根节点是一层 Material3 Surface，而 Surface
+        // 会在自己身上挂一个空 pointerInput 来「阻止触摸穿透到它后面的内容」。
+        // 常驻网页宿主正好在它后面——网页画得出来（Surface 透明），但一个事件都收不到，
+        // 表现就是「切回老版后点哪都没反应」。Column 只让出底栏高度，不铺任何会拦截
+        // 触摸的容器，网页仍然是那个能点的网页。
         val currentTab = MainTab.ofRoute(currentRoute)
-        Scaffold(
-            modifier = Modifier.fillMaxSize(),
-            // 透明容器：`web` 是空壳目的地，网页由下层的常驻宿主渲染。Scaffold 默认会
-            // 铺一层不透明的 background，正好把兼容模式整屏盖成黑色。
-            containerColor = Color.Transparent,
-            contentWindowInsets = WindowInsets(0, 0, 0, 0),
-            bottomBar = {
-                if (currentTab != null) {
-                    MainBottomBar(currentTab = currentTab, onSelect = selectTab)
-                }
-            },
-        ) { navPadding ->
+        Column(modifier = Modifier.fillMaxSize()) {
             NavHost(
                 navController = navController,
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(navPadding)
+                    .weight(1f)
+                    .fillMaxWidth()
                     // 底栏自己已经让出系统导航栏；把它标记为已消费，否则下方页面的
                     // Scaffold 会再让一条安全区，内容和底栏之间多出一道空白。
-                    .then(
+                    .consumeWindowInsets(
                         if (currentTab != null) {
-                            Modifier.consumeWindowInsets(WindowInsets.navigationBars)
+                            WindowInsets.navigationBars
                         } else {
-                            Modifier
+                            WindowInsets(0, 0, 0, 0)
                         },
                     ),
                 startDestination = Routes.CONNECT,
@@ -389,7 +397,7 @@ fun JellyfinNavHost(
                             kind = kind,
                             title = entry.arguments?.getString("title").orEmpty(),
                             onBack = { navController.popBackStack() },
-                            onItemClick = { itemId -> navController.navigate(Routes.itemDetail(itemId)) },
+                            onItemClick = { item -> navController.navigate(Routes.itemDetail(item.id)) },
                         )
                     }
                 }
@@ -402,6 +410,7 @@ fun JellyfinNavHost(
                     ProfileScreen(
                         serverHostname = server?.hostname.orEmpty(),
                         onOpenFavorites = { navController.navigate(Routes.FAVORITES) },
+                        onOpenPlaylists = { navController.navigate(Routes.PLAYLISTS) },
                         onOpenDownloads = { navController.navigate(Routes.DOWNLOADS) },
                         onOpenSettings = { navController.navigate(Routes.SETTINGS) },
                         // 兼容模式：挂载 WebView 并把栈顶切到 web 空壳目的地。
@@ -415,8 +424,38 @@ fun JellyfinNavHost(
                         kind = ItemListKind.FAVORITES,
                         title = stringResource(R.string.browse_favorites),
                         onBack = { navController.popBackStack() },
-                        onItemClick = { itemId -> navController.navigate(Routes.itemDetail(itemId)) },
+                        onItemClick = { item -> navController.navigate(Routes.itemDetail(item.id)) },
                     )
+                }
+                composable(Routes.PLAYLISTS) {
+                    ItemListScreen(
+                        kind = ItemListKind.PLAYLISTS,
+                        title = stringResource(R.string.browse_playlists),
+                        onBack = { navController.popBackStack() },
+                        // 播放列表点进去是"有序条目列表"，不是通用详情页：后者只会给
+                        // 你一张海报和一段简介，恰好没有"里面有什么"。
+                        onItemClick = { item -> navController.navigate(Routes.playlist(item.id, item.name)) },
+                    )
+                }
+                composable(
+                    route = Routes.PLAYLIST_DETAIL,
+                    arguments = listOf(
+                        navArgument("playlistId") { type = NavType.StringType },
+                        navArgument("title") {
+                            type = NavType.StringType
+                            defaultValue = ""
+                        },
+                    ),
+                ) { entry ->
+                    entry.arguments?.getString("playlistId")?.toUUIDOrNull()?.let { playlistId ->
+                        PlaylistDetailScreen(
+                            playlistId = playlistId,
+                            playlistName = entry.arguments?.getString("title")
+                                ?.takeIf { it.isNotEmpty() }
+                                ?: stringResource(R.string.browse_playlists),
+                            onBack = { navController.popBackStack() },
+                        )
+                    }
                 }
                 composable(
                     route = Routes.LIBRARY,
@@ -440,7 +479,15 @@ fun JellyfinNavHost(
                                 ?.takeIf { it.isNotEmpty() }
                                 ?.let { runCatching { CollectionType.valueOf(it) }.getOrNull() },
                             onBack = { navController.popBackStack() },
-                            onItemClick = { itemId -> navController.navigate(Routes.itemDetail(itemId)) },
+                            onItemClick = { item ->
+                                // 播放列表库里的条目是列表本身，点进去要看到里面有什么；
+                                // 其余类型仍然走通用详情页。
+                                if (item.type == BaseItemKind.PLAYLIST) {
+                                    navController.navigate(Routes.playlist(item.id, item.name))
+                                } else {
+                                    navController.navigate(Routes.itemDetail(item.id))
+                                }
+                            },
                         )
                     }
                 }
@@ -452,6 +499,13 @@ fun JellyfinNavHost(
                         ItemDetailScreen(
                             itemId = itemId,
                             onBack = { navController.popBackStack() },
+                            // 相似推荐点进去是同一个目的地：singleTop 只用来挡住
+                            // "对着当前条目再点一次"这种重复压栈。
+                            onItemClick = { target ->
+                                navController.navigate(Routes.itemDetail(target)) {
+                                    launchSingleTop = true
+                                }
+                            },
                             playbackRefreshTick = playbackRefreshTick,
                         )
                     }
@@ -466,6 +520,12 @@ fun JellyfinNavHost(
                     SettingsScreen(
                         onBack = { navController.popBackStack() },
                         onOpenMpvConfigEditor = { navController.navigate(Routes.MPV_CONFIG_EDITOR) },
+                        onOpenHomeSections = { navController.navigate(Routes.HOME_SECTIONS) },
+                    )
+                }
+                composable(Routes.HOME_SECTIONS) {
+                    HomeSectionsScreen(
+                        onBack = { navController.popBackStack() },
                     )
                 }
                 composable(Routes.MPV_CONFIG_EDITOR) {
@@ -473,6 +533,13 @@ fun JellyfinNavHost(
                         onBack = { navController.popBackStack() },
                     )
                 }
+            }
+
+            // 底栏跟 NavHost 同处一列：NavHost 拿剩余高度，底栏拿自己的自然高度。
+            // 高度由 NavigationBar 自己决定（含系统导航栏安全区），这里不写死 80dp，
+            // 免得分屏/横屏或改了 M3 令牌后对不上。
+            if (currentTab != null) {
+                MainBottomBar(currentTab = currentTab, onSelect = selectTab)
             }
         }
 

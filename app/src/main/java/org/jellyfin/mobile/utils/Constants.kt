@@ -45,6 +45,12 @@ object Constants {
     const val PREF_USER_ID = "pref_user_id"
     /** 原生浏览界面（实验）。关闭时仍是原来的 WebView 界面。 */
     const val PREF_NATIVE_BROWSE = "pref_native_browse"
+    /** 首页分区顺序，逗号分隔的 [org.jellyfin.mobile.settings.HomeSection.key]。 */
+    const val PREF_HOME_SECTION_ORDER = "pref_home_section_order"
+    /** 首页被隐藏的分区，逗号分隔；空串表示全部显示。 */
+    const val PREF_HOME_SECTION_HIDDEN = "pref_home_section_hidden"
+    /** 首页不展示的媒体库 ID，逗号分隔；空串表示全部显示。 */
+    const val PREF_HOME_SECTION_HIDDEN_LIBRARIES = "pref_home_section_hidden_libraries"
     const val PREF_INSTANCE_URL = "pref_instance_url"
     const val PREF_IGNORE_BATTERY_OPTIMIZATIONS = "pref_ignore_battery_optimizations"
     const val PREF_IGNORE_WEBVIEW_CHECKS = "pref_ignore_webview_checks"

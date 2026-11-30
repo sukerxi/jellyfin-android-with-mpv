@@ -33,6 +33,7 @@ import org.jellyfin.mobile.MainViewModel
 import org.jellyfin.mobile.bridge.MediaSegments
 import org.jellyfin.mobile.bridge.NativePlayer
 import org.jellyfin.mobile.data.item.ItemRepository
+import org.jellyfin.mobile.data.playlist.PlaylistRepository
 import org.jellyfin.mobile.downloads.DownloadManager
 import org.jellyfin.mobile.downloads.DownloadNotificationManager
 import org.jellyfin.mobile.downloads.DownloadProgressTracker
@@ -99,6 +100,8 @@ val applicationModule = module {
 
     // 浏览界面的数据入口与图片请求构造
     single { ItemRepository(get(), get()) }
+    // 播放列表：条目 id 语义与通用条目查询不同，单独一个仓库
+    single { PlaylistRepository(get(), get()) }
     single { JellyfinImageRequests(get()) }
 
     // 兼容模式：把原生登录态交给网页

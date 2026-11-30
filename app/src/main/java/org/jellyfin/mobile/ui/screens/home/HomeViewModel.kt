@@ -6,15 +6,21 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import org.jellyfin.mobile.app.AppPreferences
 import org.jellyfin.mobile.data.item.ItemRepository
 import org.jellyfin.mobile.data.item.LibraryView
 import org.jellyfin.mobile.data.item.MediaCardItem
-import org.jellyfin.sdk.model.api.CollectionType
+import org.jellyfin.mobile.data.item.isSupportedOnHome
+import org.jellyfin.mobile.settings.HomeLayout
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import timber.log.Timber
@@ -29,15 +35,17 @@ data class HomeContent(
     val nextUp: List<MediaCardItem>,
     val libraries: List<LibraryView>,
     val latest: List<LatestSection>,
-) {
-    val isEmpty: Boolean
-        get() = resume.isEmpty() && nextUp.isEmpty() && libraries.isEmpty() && latest.all { it.items.isEmpty() }
-}
+)
 
 sealed interface HomeUiState {
     data object Loading : HomeUiState
     data object Error : HomeUiState
     data class Content(val content: HomeContent) : HomeUiState
+}
+
+/** 一次性提示，文案留在页面里。 */
+sealed interface HomeEvent {
+    data object RefreshFailed : HomeEvent
 }
 
 /**
@@ -49,9 +57,30 @@ sealed interface HomeUiState {
  */
 class HomeViewModel : ViewModel(), KoinComponent {
     private val repository: ItemRepository by inject()
+    private val preferences: AppPreferences by inject()
 
     private val _state = MutableStateFlow<HomeUiState>(HomeUiState.Loading)
     val state: StateFlow<HomeUiState> = _state.asStateFlow()
+
+    /**
+     * 首页布局（分区顺序与显隐）。
+     *
+     * 和内容分开：用户在设置里关了"继续观看"，只是少画一行，没必要重新拉一遍网络。
+     * 布局变化由 DataStore 推过来，页面直接重组。
+     */
+    val layout: StateFlow<HomeLayout> = preferences.homeLayoutFlow
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
+            initialValue = preferences.homeLayout,
+        )
+
+    /** 下拉刷新进行中。和 [HomeUiState.Loading] 分开：后者是"整页还没有内容"。 */
+    private val _refreshing = MutableStateFlow(false)
+    val refreshing: StateFlow<Boolean> = _refreshing.asStateFlow()
+
+    private val _events = Channel<HomeEvent>(Channel.BUFFERED)
+    val events = _events.receiveAsFlow()
 
     /** 正在进行的加载。静默刷新要能取消它，否则两次结果会互相覆盖。 */
     private var loadJob: Job? = null
@@ -97,13 +126,42 @@ class HomeViewModel : ViewModel(), KoinComponent {
         }
     }
 
+    /**
+     * 用户下拉刷新。
+     *
+     * 与 [refresh] 的区别：清空整页再转圈是"首次加载"的语义，下拉时内容还在屏上，
+     * 切成 Loading 会让版面整个跳一下。这里保留现有内容，只把刷新指示器转起来；
+     * 失败也不清空 —— 一次网络抖动不该让首页变成错误页。
+     */
+    fun pullRefresh() {
+        if (_refreshing.value) return
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
+            _refreshing.value = true
+            try {
+                _state.value = HomeUiState.Content(loadContent())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.w(e, "Pull refresh failed")
+                if (_state.value is HomeUiState.Content) {
+                    _events.send(HomeEvent.RefreshFailed)
+                } else {
+                    _state.value = HomeUiState.Error
+                }
+            } finally {
+                _refreshing.value = false
+            }
+        }
+    }
+
     private suspend fun loadContent(): HomeContent = coroutineScope {
         // 三个首屏请求并发：任何一个都要等网络往返，串行会让首屏时间直接翻三倍。
         val resume = async { repository.getResume() }
         val nextUp = async { repository.getNextUp() }
         val views = async { repository.getViews() }
 
-        val libraries = views.await().filter(::isVideoLibrary)
+        val libraries = views.await().filter { it.isSupportedOnHome() }
         val latest = latestSections(libraries)
         HomeContent(
             resume = resume.await(),
@@ -134,23 +192,8 @@ class HomeViewModel : ViewModel(), KoinComponent {
         }.awaitAll().filter { it.items.isNotEmpty() }
     }
 
-    /**
-     * 只保留能进详情页的库。音乐/书籍/照片在 v1 没有对应页面，把它们放进首页就是
-     * 一排点不开的入口 —— 宁可先不显示。
-     */
-    private fun isVideoLibrary(library: LibraryView): Boolean = when (library.collectionType) {
-        CollectionType.MOVIES,
-        CollectionType.TVSHOWS,
-        CollectionType.BOXSETS,
-        CollectionType.HOMEVIDEOS,
-        CollectionType.MUSICVIDEOS,
-        null,
-        -> true
-
-        else -> false
-    }
-
     private companion object {
         const val MAX_LATEST_LIBRARIES = 3
+        const val STOP_TIMEOUT_MS = 5_000L
     }
 }

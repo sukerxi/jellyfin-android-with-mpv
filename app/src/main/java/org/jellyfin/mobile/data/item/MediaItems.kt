@@ -2,6 +2,7 @@ package org.jellyfin.mobile.data.item
 
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
+import org.jellyfin.sdk.model.api.BaseItemPerson
 import org.jellyfin.sdk.model.api.CollectionType
 import org.jellyfin.sdk.model.api.ImageType
 import java.util.UUID
@@ -44,11 +45,42 @@ data class LibraryView(
     val imageTag: String?,
 )
 
+/**
+ * 原生首页是否支持这个库。
+ *
+ * 音乐、书籍、照片在 v1 没有对应页面，放进首页就是"一排点不开的入口"。首页和设置页
+ * 都按这一条判断，避免设置里能关掉一个首页根本没画出来的库。
+ */
+fun LibraryView.isSupportedOnHome(): Boolean = when (collectionType) {
+    CollectionType.MOVIES,
+    CollectionType.TVSHOWS,
+    CollectionType.BOXSETS,
+    CollectionType.HOMEVIDEOS,
+    CollectionType.MUSICVIDEOS,
+    null,
+    -> true
+
+    else -> false
+}
+
 /** 季选择器只需要这三个字段。 */
 data class SeasonSummary(
     val id: UUID,
     val name: String,
     val indexNumber: Int?,
+)
+
+/**
+ * 演职人员的一条。
+ *
+ * 只留画得出来的字段：详情页要的是"头像 + 名字 + 角色"，服务器返回的 `PersonKind`
+ * （导演/编剧/嘉宾……）在这一版不参与排版，等真要做"按工种分组"时再加。
+ */
+data class PersonCard(
+    val id: UUID,
+    val name: String,
+    val role: String?,
+    val imageTag: String?,
 )
 
 /**
@@ -87,6 +119,19 @@ fun BaseItemDto.toLibraryView(): LibraryView = LibraryView(
     name = name.orEmpty(),
     collectionType = collectionType,
     imageTag = imageTags?.get(ImageType.PRIMARY),
+)
+
+/**
+ * 人物条目。
+ *
+ * 角色名（`role`）经常是空的 —— 纪录片、音乐视频尤其如此；空串当 null 处理，
+ * 界面上就不会出现一条只有省略号的第二行。
+ */
+fun BaseItemPerson.toCard(id: UUID): PersonCard = PersonCard(
+    id = id,
+    name = name.orEmpty(),
+    role = role?.takeIf { it.isNotBlank() },
+    imageTag = primaryImageTag,
 )
 
 /**

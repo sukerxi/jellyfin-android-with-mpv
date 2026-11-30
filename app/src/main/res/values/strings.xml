@@ -465,6 +465,7 @@
     <string name="browse_continue_watching">Continue watching</string>
     <string name="browse_next_up">Next up</string>
     <string name="browse_my_media">My media</string>
+    <string name="browse_recently_added">Recently added</string>
     <string name="browse_latest">Recently added</string>
     <string name="browse_empty">Nothing here yet</string>
     <string name="browse_error">Couldn\'t load this page</string>
@@ -496,6 +497,21 @@
     <string name="pref_native_browse_title">Native browsing (experimental)</string>
     <string name="pref_native_browse_summary_on">Library, details and search use the native interface</string>
     <string name="pref_native_browse_summary_off">The web interface is used</string>
+    <string name="pref_home_sections_title">Home sections</string>
+    <string name="pref_home_sections_summary">%1$d of %2$d sections shown</string>
+    <string name="pref_home_sections_hint">Turn a section off to hide it from the home screen. Use the arrows to change the order. This layout is stored on this device.</string>
+    <string name="pref_home_sections_reset">Reset</string>
+    <string name="pref_home_sections_move_up">Move up</string>
+    <string name="pref_home_sections_move_down">Move down</string>
+    <string name="pref_home_section_libraries_summary">Entry points to your libraries</string>
+    <string name="pref_home_section_resume_summary">Movies and episodes you have started</string>
+    <string name="pref_home_section_next_up_summary">The next episode to watch</string>
+    <string name="pref_home_section_latest_summary">Recently added items from each library</string>
+    <string name="pref_home_libraries_title">Libraries on home</string>
+    <string name="pref_home_libraries_hint">Turn a library off to remove its tile and its recently added row from the home screen. You can turn it back on here at any time.</string>
+    <string name="pref_home_libraries_loading">Loading libraries…</string>
+    <string name="pref_home_libraries_empty">No libraries can be shown on the home screen.</string>
+    <string name="pref_home_libraries_error">Couldn\'t load libraries.</string>
     <string name="pref_web_compat_title">Open web interface</string>
     <string name="pref_web_compat_summary">Live TV, books and server administration only exist on the web</string>
 
@@ -507,6 +523,20 @@
     <string name="browse_sort_rating">Rating</string>
     <string name="browse_sort_ascending">Ascending</string>
     <string name="browse_sort_descending">Descending</string>
+    <string name="browse_filter">Filter</string>
+    <string name="browse_filter_apply">Apply</string>
+    <string name="browse_filter_apply_count">Apply (%1$d)</string>
+    <string name="browse_filter_reset">Reset</string>
+    <string name="browse_filter_watch_state">Watch state</string>
+    <string name="browse_filter_all">All</string>
+    <string name="browse_filter_unplayed">Unwatched</string>
+    <string name="browse_filter_played">Watched</string>
+    <string name="browse_filter_genres">Genres</string>
+    <string name="browse_filter_years">Years</string>
+    <string name="browse_filter_tags">Tags</string>
+    <string name="browse_filter_empty_options">This library has no filter options</string>
+    <string name="browse_filter_no_results">No items match these filters</string>
+    <string name="browse_search_in_library">Search in this library</string>
 
     <!-- Search -->
     <string name="browse_search">Search</string>
@@ -523,7 +553,20 @@
     <string name="browse_mark_unplayed">Mark as unplayed</string>
     <string name="browse_play_from_start">Play from start</string>
     <string name="browse_action_failed">Couldn\'t update this item</string>
+    <string name="browse_refresh_failed">Couldn\'t refresh</string>
     <string name="browse_see_all">See all</string>
+    <string name="browse_cast">Cast</string>
+    <string name="browse_similar">More like this</string>
+
+    <!-- Playlists -->
+    <string name="browse_playlists">Playlists</string>
+    <string name="playlist_play_all">Play all</string>
+    <string name="playlist_item_count">%1$d items</string>
+    <string name="playlist_item_menu">Item options</string>
+    <string name="playlist_remove_action">Remove from playlist</string>
+    <string name="playlist_remove_title">Remove from playlist?</string>
+    <string name="playlist_remove_message">“%1$s” will be removed from this playlist. The media file itself is not deleted.</string>
+    <string name="playlist_remove_failed">Couldn\'t remove this item</string>
 
     <!-- Bottom navigation and profile -->
     <string name="nav_home">Home</string>

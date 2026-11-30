@@ -9,7 +9,9 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -20,12 +22,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import org.jellyfin.mobile.R
 import org.jellyfin.mobile.data.item.LibraryView
+import org.jellyfin.mobile.settings.HomeSection
 import org.jellyfin.mobile.ui.components.BrowseEmpty
 import org.jellyfin.mobile.ui.components.BrowseError
-import org.jellyfin.mobile.ui.components.BrowseLoading
 import org.jellyfin.mobile.ui.components.LibraryRow
 import org.jellyfin.mobile.ui.components.MediaRow
+import org.jellyfin.mobile.ui.components.SnackbarController
 import org.jellyfin.mobile.ui.screens.browse.ItemListKind
+import org.jellyfin.mobile.utils.koinInject
 import java.util.UUID
 
 /**
@@ -43,6 +47,19 @@ fun HomeScreen(
     viewModel: HomeViewModel = viewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
+    val layout by viewModel.layout.collectAsStateWithLifecycle()
+
+    // 下拉刷新失败不清空页面，只提示一次：内容还在，下次下拉会再试。
+    val snackbarController: SnackbarController = koinInject()
+    val refreshFailedMessage = stringResource(R.string.browse_refresh_failed)
+    LaunchedEffect(viewModel) {
+        viewModel.events.collect { event ->
+            when (event) {
+                HomeEvent.RefreshFailed -> snackbarController.show(refreshFailedMessage)
+            }
+        }
+    }
 
     // 从详情页 / 播放器返回时刷新：一次播放直接改变"继续观看"和"接下来"两行，
     // 而首页一直留在返回栈里不会重新组合，不刷新就永远显示播之前的进度。
@@ -58,7 +75,9 @@ fun HomeScreen(
     ) { innerPadding ->
         val contentModifier = Modifier.padding(innerPadding)
         when (val current = state) {
-            HomeUiState.Loading -> BrowseLoading(modifier = contentModifier)
+            // 骨架而不是居中转圈：一进来就能看出"这里有几行、每行是海报还是库卡片"，
+            // 内容回来时版面不跳。
+            HomeUiState.Loading -> HomeSkeleton(modifier = contentModifier)
             HomeUiState.Error -> BrowseError(
                 message = stringResource(R.string.browse_error),
                 onRetry = viewModel::refresh,
@@ -66,53 +85,68 @@ fun HomeScreen(
             )
 
             is HomeUiState.Content -> {
-                val content = current.content
-                if (content.isEmpty) {
+                // 先按设置摘掉被隐藏的库，再判断分区有没有内容：否则「我的媒体」
+                // 会把一个已经被用户关掉的库算作"有内容"，留一个人去楼空的分区。
+                val content = current.content.withVisibleLibraries(layout)
+                // 分区顺序与显隐来自设置页；这里只负责把"有内容且可见"的分区按顺序画出来。
+                val sections = content.sectionsWithContent(layout)
+                if (sections.isEmpty()) {
                     BrowseEmpty(modifier = contentModifier)
                 } else {
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(innerPadding),
-                        contentPadding = PaddingValues(bottom = 24.dp),
+                    PullToRefreshBox(
+                        isRefreshing = refreshing,
+                        onRefresh = viewModel::pullRefresh,
+                        modifier = contentModifier,
                     ) {
-                        item(key = "resume") {
-                            val title = stringResource(R.string.browse_continue_watching)
-                            MediaRow(
-                                title = title,
-                                items = content.resume,
-                                onItemClick = { onItemClick(it.id) },
-                                onMoreClick = { onOpenMore(ItemListKind.RESUME, title) },
-                            )
-                        }
-                        item(key = "next_up") {
-                            val title = stringResource(R.string.browse_next_up)
-                            MediaRow(
-                                title = title,
-                                items = content.nextUp,
-                                onItemClick = { onItemClick(it.id) },
-                                onMoreClick = { onOpenMore(ItemListKind.NEXT_UP, title) },
-                            )
-                        }
-                        // "我的媒体"放在推荐行之后：有续播的人先看到续播，
-                        // 但库入口必须常驻 —— 服务端的"最近添加"对某些库可能是空的，
-                        // 少了这一行，那个库在原生界面上就彻底没有入口。
-                        item(key = "libraries") {
-                            LibraryRow(
-                                title = stringResource(R.string.browse_my_media),
-                                libraries = content.libraries,
-                                onLibraryClick = onLibraryClick,
-                            )
-                        }
-                        items(items = content.latest, key = { it.library.id }) { section ->
-                            MediaRow(
-                                title = section.library.name,
-                                items = section.items,
-                                onItemClick = { onItemClick(it.id) },
-                                // "最近添加"没有 startIndex，翻不了页；它的"全部"就是
-                                // 这个库本身，点过去正好是完整网格。
-                                onMoreClick = { onLibraryClick(section.library) },
-                            )
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(bottom = 24.dp),
+                        ) {
+                            sections.forEach { section ->
+                                when (section) {
+                                    HomeSection.LIBRARIES -> item(key = "libraries") {
+                                        LibraryRow(
+                                            title = stringResource(R.string.browse_my_media),
+                                            libraries = content.libraries,
+                                            onLibraryClick = onLibraryClick,
+                                        )
+                                    }
+
+                                    HomeSection.RESUME -> item(key = "resume") {
+                                        val title = stringResource(R.string.browse_continue_watching)
+                                        MediaRow(
+                                            title = title,
+                                            items = content.resume,
+                                            onItemClick = { onItemClick(it.id) },
+                                            onMoreClick = { onOpenMore(ItemListKind.RESUME, title) },
+                                        )
+                                    }
+
+                                    HomeSection.NEXT_UP -> item(key = "next_up") {
+                                        val title = stringResource(R.string.browse_next_up)
+                                        MediaRow(
+                                            title = title,
+                                            items = content.nextUp,
+                                            onItemClick = { onItemClick(it.id) },
+                                            onMoreClick = { onOpenMore(ItemListKind.NEXT_UP, title) },
+                                        )
+                                    }
+
+                                    HomeSection.LATEST -> items(
+                                        items = content.latest,
+                                        key = { it.library.id },
+                                    ) { latestSection ->
+                                        MediaRow(
+                                            title = latestSection.library.name,
+                                            items = latestSection.items,
+                                            onItemClick = { onItemClick(it.id) },
+                                            // "最近添加"没有 startIndex，翻不了页；它的"全部"
+                                            // 就是这个库本身，点过去正好是完整网格。
+                                            onMoreClick = { onLibraryClick(latestSection.library) },
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
