@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import org.jellyfin.mobile.MainActivity
 import org.jellyfin.mobile.MainViewModel
+import org.jellyfin.mobile.app.AppPreferences
 import org.jellyfin.mobile.R
 import org.jellyfin.mobile.bridge.JavascriptCallback
 import org.jellyfin.mobile.player.interaction.PlaybackLauncher
@@ -23,6 +24,7 @@ import org.jellyfin.mobile.webapp.WebappFunctionChannel
 import timber.log.Timber
 
 class ActivityEventHandler(
+    private val appPreferences: AppPreferences,
     private val webappFunctionChannel: WebappFunctionChannel,
     private val playbackLauncher: PlaybackLauncher,
 ) {
@@ -115,10 +117,12 @@ class ActivityEventHandler(
                 mainViewModel.resetServer()
             }
             ActivityEvent.ExitApp -> {
-                if (serviceBinder?.isPlaying == true) {
-                    moveTaskToBack(false)
-                } else {
-                    finish()
+                // 网页在兼容模式下只是"从原生界面点进去的一个页面"：它的返回键跑到头
+                // 只说明该退出网页，不该退出应用（改造前网页就是整个 App，语义才是退出）。
+                when {
+                    appPreferences.nativeBrowseEnabled -> _navigationEvents.tryEmit(NavigationEvent.CloseWeb)
+                    serviceBinder?.isPlaying == true -> moveTaskToBack(false)
+                    else -> finish()
                 }
             }
         }

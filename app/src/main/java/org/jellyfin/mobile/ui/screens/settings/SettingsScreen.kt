@@ -134,6 +134,8 @@ fun SettingsScreen(
         .collectAsState(initial = appPreferences.autoCheckUpdates)
     val silentUpdateDownload by appPreferences.silentUpdateDownloadFlow
         .collectAsState(initial = appPreferences.silentUpdateDownload)
+    val nativeBrowseEnabled by appPreferences.nativeBrowseEnabledFlow
+        .collectAsState(initial = appPreferences.nativeBrowseEnabled)
 
     var choiceDialog by remember { mutableStateOf<ChoiceDialogState?>(null) }
     // 手动检查更新是网络操作：进行中禁止重复触发，并在行内显示状态而不是连弹两条提示。
@@ -204,6 +206,28 @@ fun SettingsScreen(
         LazyColumn(
             modifier = Modifier.padding(innerPadding),
         ) {
+            item {
+                Column {
+                    // 原生浏览界面（实验）。放在最上面：它决定下一帧看到的是哪套 UI，
+                    // 藏在一堆播放设置后面会让人找不到开关。
+                    SettingsCategoryHeader(title = stringResource(R.string.pref_category_browse))
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.pref_native_browse_title),
+                        summary = stringResource(
+                            if (nativeBrowseEnabled) {
+                                R.string.pref_native_browse_summary_on
+                            } else {
+                                R.string.pref_native_browse_summary_off
+                            },
+                        ),
+                        checked = nativeBrowseEnabled,
+                        onCheckedChange = { appPreferences.nativeBrowseEnabled = it },
+                    )
+                    // 「打开网页界面」不在这里：兼容模式是低频入口，统一放在「我的」，
+                    // 设置页只负责"用哪套界面"这个开关，避免同一件事有两个入口。
+                }
+            }
+
             item {
                 Column {
                     // Music player

@@ -59,6 +59,7 @@ import kotlinx.coroutines.launch
 import org.jellyfin.mobile.BuildConfig
 import org.jellyfin.mobile.MainViewModel
 import org.jellyfin.mobile.R
+import org.jellyfin.mobile.UserState
 import org.jellyfin.mobile.app.AppPreferences
 import org.jellyfin.mobile.bridge.ExternalPlayer
 import org.jellyfin.mobile.bridge.MediaSegments
@@ -76,6 +77,7 @@ import org.jellyfin.mobile.utils.isOutdated
 import org.jellyfin.mobile.utils.koinInject
 import org.jellyfin.mobile.webapp.JellyfinWebChromeClient
 import org.jellyfin.mobile.webapp.JellyfinWebViewClient
+import org.jellyfin.mobile.webapp.WebCredentialsProvider
 import org.jellyfin.mobile.webapp.WebLoadFailure
 import org.jellyfin.mobile.webapp.WebappFunctionChannel
 import timber.log.Timber
@@ -114,6 +116,7 @@ fun WebViewHost(
     webViewDialogState: WebViewDialogState = koinInject(),
     nativePlayer: NativePlayer = koinInject(),
     mediaSegments: MediaSegments = koinInject(),
+    webCredentialsProvider: WebCredentialsProvider = koinInject(),
 ) {
     // WebView、已加载的页面和连接状态都属于当前这台服务器：换服必须整体重建，
     // 由旧组合的 onRelease 销毁旧实例。
@@ -131,6 +134,7 @@ fun WebViewHost(
             webViewDialogState = webViewDialogState,
             nativePlayer = nativePlayer,
             mediaSegments = mediaSegments,
+            webCredentialsProvider = webCredentialsProvider,
         )
     }
 }
@@ -150,6 +154,7 @@ private fun WebViewHostContent(
     webViewDialogState: WebViewDialogState,
     nativePlayer: NativePlayer,
     mediaSegments: MediaSegments,
+    webCredentialsProvider: WebCredentialsProvider,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -338,6 +343,19 @@ private fun WebViewHostContent(
             server,
             assetsPathHandler,
             mainViewModel,
+            credentialsScript = {
+                // 只有「原生浏览 + 兼容模式」才接管网页身份。网页是主界面的那套流程里
+                // 不能接管：用户可能在网页里主动登出，把凭证塞回去会让登出失效。
+                if (!appPreferences.nativeBrowseEnabled) {
+                    null
+                } else {
+                    // userState 是 StateFlow，可以直接读当前值；凭证必须在这里现取，
+                    // 组合期缓存下来会在切换用户后继续用旧 token。
+                    (mainViewModel.userState.value as? UserState.Available)
+                        ?.user
+                        ?.let { user -> webCredentialsProvider.toLocalStorageScript(server, user) }
+                }
+            },
         ) {
             override fun onConnectedToWebapp() {
                 val webView = webViewHolder[0] ?: return

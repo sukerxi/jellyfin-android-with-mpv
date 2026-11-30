@@ -429,4 +429,67 @@
     <string name="playback_rotate_fullscreen">旋转铺满屏幕</string>
     <string name="playback_rotate_portrait">旋转回竖屏</string>
     <string name="playback_exit_fullscreen">退出全屏</string>
+
+    <!-- 原生浏览 -->
+    <string name="browse_home_title">Jellyfin</string>
+    <string name="browse_continue_watching">继续观看</string>
+    <string name="browse_next_up">接下来</string>
+    <string name="browse_my_media">我的媒体</string>
+    <string name="browse_latest">最近添加</string>
+    <string name="browse_empty">这里还没有内容</string>
+    <string name="browse_error">这一页没能加载出来</string>
+    <string name="browse_retry">重试</string>
+    <string name="browse_play">播放</string>
+    <string name="browse_resume">继续播放</string>
+    <string name="browse_seasons">季</string>
+    <string name="browse_episodes">剧集</string>
+    <string name="browse_no_episodes">没有剧集</string>
+    <string name="browse_settings">设置</string>
+    <string name="browse_downloads">下载</string>
+    <string name="browse_item_count">共 %1$d 项</string>
+    <string name="browse_runtime_minutes">%1$d 分钟</string>
+    <string name="browse_runtime_hours">%1$d 小时 %2$d 分</string>
+
+    <!-- 原生登录 -->
+    <string name="login_title">登录</string>
+    <string name="login_username">用户名</string>
+    <string name="login_password">密码</string>
+    <string name="login_action">登录</string>
+    <string name="login_error_credentials">用户名或密码错误</string>
+    <string name="login_error_network">连不上服务器</string>
+    <string name="login_error_generic">登录失败</string>
+
+    <!-- 原生浏览开关 -->
+    <string name="pref_category_browse">浏览界面</string>
+    <string name="pref_native_browse_title">使用原生浏览界面（实验）</string>
+    <string name="pref_native_browse_summary_on">媒体库、详情与搜索走原生界面</string>
+    <string name="pref_native_browse_summary_off">使用网页界面</string>
+    <string name="pref_web_compat_title">打开网页界面</string>
+    <string name="pref_web_compat_summary">直播、书籍与服务器后台只在网页版提供</string>
+
+    <!-- 媒体库浏览 -->
+    <string name="browse_sort">排序</string>
+    <string name="browse_sort_name">名称</string>
+    <string name="browse_sort_date_added">添加日期</string>
+    <string name="browse_sort_year">年份</string>
+    <string name="browse_sort_rating">评分</string>
+    <string name="browse_sort_ascending">升序</string>
+    <string name="browse_sort_descending">降序</string>
+
+    <!-- 搜索 -->
+    <string name="browse_search">搜索</string>
+    <string name="browse_search_hint">搜索电影与剧集</string>
+    <string name="browse_search_empty">没有找到“%1$s”</string>
+    <string name="browse_search_prompt">输入至少两个字开始搜索</string>
+    <string name="browse_clear">清除</string>
+
+    <!-- 底部导航与「我的」 -->
+    <string name="nav_home">首页</string>
+    <string name="nav_search">搜索</string>
+    <string name="nav_profile">我的</string>
+    <string name="profile_title">我的</string>
+    <string name="profile_unknown_user">Jellyfin 用户</string>
+    <string name="profile_sign_out">退出登录</string>
+    <string name="profile_sign_out_title">退出登录？</string>
+    <string name="profile_sign_out_message">需要重新输入密码才能继续使用这个账号。已下载的内容和服务器连接都会保留。</string>
 </resources>

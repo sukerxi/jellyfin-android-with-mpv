@@ -1,5 +1,7 @@
 package org.jellyfin.mobile.webapp
 
+import android.graphics.Bitmap
+import android.net.Uri
 import android.net.http.SslError
 import android.webkit.SslErrorHandler
 import android.webkit.WebResourceRequest
@@ -90,6 +92,14 @@ abstract class JellyfinWebViewClient(
     private val server: ServerEntity,
     private val assetsPathHandler: AssetsPathHandler,
     private val mainViewModel: MainViewModel,
+    /**
+     * 原生登录态对应的网页凭证脚本（见 [WebCredentialsProvider]）。
+     *
+     * 返回 null 表示这次不接管：网页按自己的登录流程走，行为与改造前完全一致。
+     * 只在「原生浏览 + 兼容模式」下才应该返回非空 —— 网页是主界面的那套流程里，
+     * 用户可能在网页里主动登出，再把凭证塞回去会让登出失效。
+     */
+    private val credentialsScript: () -> String? = { null },
 ) : WebViewClientCompat() {
 
     abstract fun onConnectedToWebapp()
@@ -104,6 +114,57 @@ abstract class JellyfinWebViewClient(
     abstract fun isWebappRendered(): Boolean
 
     abstract fun onLoadFailed(failure: WebLoadFailure)
+
+    /** 是否已经为"写入凭证后重载"补救过一次（每次 WebView 实例只补救一次）。 */
+    private var credentialsReloaded = false
+
+    /**
+     * 主文档开始加载时写入凭证。
+     *
+     * 这一步早于 webapp 自己的启动脚本，绝大多数情况下写完就不用管了：
+     * 网页初始化时读到的就是原生会话。写在 `onPageStarted` 而不是页面加载前，
+     * 是因为 localStorage 按源隔离，`about:blank` 上写不到目标服务器的源里。
+     */
+    override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+        super.onPageStarted(view, url, favicon)
+        if (!url.isOnServer()) return
+        credentialsScript()?.let { script -> view.evaluateJavascript(script, null) }
+    }
+
+    /**
+     * 兜底：注入来晚了一步时补救。
+     *
+     * `onPageStarted` 里的 JS 不保证排在文档自身的脚本之前执行。一旦落后，webapp 已经
+     * 按"没有凭证"把登录页挂出来了，只能重载一次让它在启动时读到凭证 —— 兼容模式是
+     * 低频入口，一次重载可以接受；不做的话用户每次进兼容模式都要重新登录一次。
+     */
+    override fun onPageFinished(view: WebView, url: String?) {
+        super.onPageFinished(view, url)
+        if (!url.isOnServer()) return
+        val script = credentialsScript() ?: return
+        view.evaluateJavascript(WebCredentialsProvider.CREDENTIALS_CHECK_JS) { result ->
+            // evaluateJavascript 把 JS 字符串包成 JSON 字面量，'ok' 回来是 "\"ok\""
+            if (result?.trim()?.removeSurrounding("\"") == "ok") return@evaluateJavascript
+            if (credentialsReloaded) {
+                Timber.w("webapp still has no credentials after handoff, leaving it to its own login")
+                return@evaluateJavascript
+            }
+            credentialsReloaded = true
+            Timber.i("web credentials arrived late, reloading webapp once")
+            view.evaluateJavascript(script) { view.reload() }
+        }
+    }
+
+    /**
+     * 只处理当前服务器上的页面。`about:blank`（丢弃页面内容时用过）、错误页、
+     * 外部链接都该跳过：前者没有可写的源，后者不该带上我们的凭证。
+     */
+    private fun String?.isOnServer(): Boolean {
+        val candidate = this ?: return false
+        val serverUri = runCatching { Uri.parse(server.hostname) }.getOrNull() ?: return false
+        val uri = runCatching { Uri.parse(candidate) }.getOrNull() ?: return false
+        return uri.scheme == serverUri.scheme && uri.authority == serverUri.authority
+    }
 
     override fun shouldInterceptRequest(webView: WebView, request: WebResourceRequest): WebResourceResponse? {
         val url = request.url

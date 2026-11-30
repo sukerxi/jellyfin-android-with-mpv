@@ -1,13 +1,19 @@
 package org.jellyfin.mobile.ui.navigation
 
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -15,35 +21,69 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import org.jellyfin.mobile.MainViewModel
 import org.jellyfin.mobile.ServerState
+import org.jellyfin.mobile.UserState
+import org.jellyfin.mobile.app.AppPreferences
 import org.jellyfin.mobile.bridge.NativePlayer
+import org.jellyfin.mobile.data.item.LibraryView
 import org.jellyfin.mobile.events.ActivityEventHandler
 import org.jellyfin.mobile.events.NavigationEvent
 import org.jellyfin.mobile.ui.components.AppSnackbarHost
 import org.jellyfin.mobile.ui.screens.connect.ConnectScreen
+import org.jellyfin.mobile.ui.screens.detail.ItemDetailScreen
 import org.jellyfin.mobile.ui.screens.downloads.DownloadsScreen
+import org.jellyfin.mobile.ui.screens.home.HomeScreen
+import org.jellyfin.mobile.ui.screens.library.LibraryBrowseScreen
+import org.jellyfin.mobile.ui.screens.login.LoginScreen
 import org.jellyfin.mobile.ui.screens.player.PlayerScreen
+import org.jellyfin.mobile.ui.screens.profile.ProfileScreen
+import org.jellyfin.mobile.ui.screens.search.SearchScreen
 import org.jellyfin.mobile.ui.screens.settings.MpvConfigEditorScreen
 import org.jellyfin.mobile.ui.screens.settings.SettingsScreen
 import org.jellyfin.mobile.ui.screens.web.WebViewHost
 import org.jellyfin.mobile.ui.screens.web.WebViewHostState
 import org.jellyfin.mobile.utils.koinInject
+import org.jellyfin.mobile.webapp.WebCredentialsProvider
 import org.jellyfin.mobile.webapp.WebappFunctionChannel
+import org.jellyfin.sdk.model.api.CollectionType
+import org.jellyfin.sdk.model.serializer.toUUIDOrNull
+import java.util.UUID
 
 object Routes {
     const val CONNECT = "connect"
+    const val LOGIN = "login"
+    const val HOME = "home"
     const val WEB = "web"
     const val DOWNLOADS = "downloads"
     const val SETTINGS = "settings"
     const val MPV_CONFIG_EDITOR = "mpv_config_editor"
+    const val ITEM_DETAIL = "item/{itemId}"
+    const val LIBRARY = "library/{libraryId}?title={title}&collectionType={collectionType}"
+    const val SEARCH = "search"
+    const val PROFILE = "profile"
+
+    fun itemDetail(itemId: UUID): String = "item/$itemId"
+
+    /**
+     * 库名走查询参数：进页面立刻要显示标题，为它多打一次 `getItem` 换不来什么。
+     * collectionType 决定网格里该请求哪些条目类型，空值时按混合库处理。
+     */
+    fun library(library: LibraryView): String = buildString {
+        append("library/").append(library.id)
+        append("?title=").append(Uri.encode(library.name))
+        append("&collectionType=").append(library.collectionType?.name.orEmpty())
+    }
 }
 
 /**
@@ -53,7 +93,8 @@ object Routes {
  * 1. [WebViewHost]：网页与主界面同寿命，路由切换只切可见性，永不 detach；
  * 2. [NavHost]：`web` 是空壳目的地，只为占住返回栈位置；设置/下载等页面不透明，
  *    盖在网页之上；
- * 3. [PlayerScreen]：全屏浮层，覆盖在一切之上。
+ * 3. [MainBottomBar]：只在首页/搜索/我的三个一级页出现，其余页面让 NavHost 占满；
+ * 4. [PlayerScreen]：全屏浮层，覆盖在一切之上。
  *
  * 返回键在整个应用只注册一次（本文件末尾），语义固定为：
  * 登记者（播放器浮层、下载页多选）→ webapp 内后退 → 导航栈弹出 → 系统。
@@ -64,9 +105,15 @@ fun JellyfinNavHost(
     activityEventHandler: ActivityEventHandler = koinInject(),
     webappFunctionChannel: WebappFunctionChannel = koinInject(),
     nativePlayer: NativePlayer = koinInject(),
+    appPreferences: AppPreferences = koinInject(),
+    webCredentialsProvider: WebCredentialsProvider = koinInject(),
 ) {
     val navController = rememberNavController()
     val serverState by mainViewModel.serverState.collectAsStateWithLifecycle()
+    val userState by mainViewModel.userState.collectAsStateWithLifecycle()
+    // 开关是实验性质：关掉时完全走旧路径，行为与改造前一致。
+    val nativeBrowseEnabled by appPreferences.nativeBrowseEnabledFlow
+        .collectAsState(initial = appPreferences.nativeBrowseEnabled)
 
     // WebView 连接失败时，回到选服页并展示外部连接错误；"use different server" 不展示。
     var connectExternalError by rememberSaveable { mutableStateOf(false) }
@@ -84,30 +131,105 @@ fun JellyfinNavHost(
     val backDispatcher = remember { BackNavigationDispatcher() }
 
     val currentEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = currentEntry?.destination?.route
     // 网页只在 web 路由位于栈顶时显示。播放器浮层不改变路由，页面因此保持可见：
     // 播放中 webapp 仍要上报进度，也不能吃 document.visibilityState=hidden 的节流。
-    val webVisible = currentEntry?.destination?.route == Routes.WEB
+    val webVisible = currentRoute == Routes.WEB
 
-    // serverState 驱动 connect <-> web 的切换（与旧 Fragment replace 行为一致）
-    LaunchedEffect(serverState) {
+    // 原生浏览下网页默认不挂载（省掉一整个 Chromium 渲染进程）。只有真的导航到 web
+    // 路由 —— 也就是用户点了设置里的"打开网页界面" —— 才把它挂起来。挂上之后不卸载：
+    // 来回切页面时重建 WebView 会从白屏重新加载整套 webapp。
+    var webMounted by rememberSaveable(server?.id) { mutableStateOf(false) }
+    LaunchedEffect(currentRoute) {
+        if (currentRoute == Routes.WEB) webMounted = true
+    }
+
+    // 开关本身就是一次"换主界面"的请求，与登录态无关，所以单独一条 effect：
+    // 切到关 → 直接回网页；切到开 → 回首页（或登录页）。
+    // 首次组合时跳过 —— 冷启动的入口由下面那条 effect 按 server/user 状态决定。
+    var nativeBrowseInitialized by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(nativeBrowseEnabled) {
+        if (!nativeBrowseInitialized) {
+            nativeBrowseInitialized = true
+            return@LaunchedEffect
+        }
+        val target = when {
+            !nativeBrowseEnabled -> {
+                // 网页重新成为主界面：必须是挂载状态，否则 web 路由下没有 WebView。
+                Routes.WEB
+            }
+            userState is UserState.Available -> {
+                // 原生浏览接手：网页没有理由继续挂在窗口里（见 webMounted 的说明）。
+                webMounted = false
+                Routes.HOME
+            }
+            else -> Routes.LOGIN
+        }
+        navController.navigate(target) {
+            popUpTo(navController.graph.findStartDestination().id) { inclusive = true }
+        }
+    }
+
+    // 兼容模式要把原生会话写进网页的 localStorage，而这份凭证需要服务器的 Id / Name
+    // （只有服务器知道，原生库表里只存了 hostname），所以提前取一次。
+    //
+    // 放在这里而不是等 WebView 组合时：WebView 一开始加载主文档就要用凭证，等页面
+    // 起来再补就只能"重载一次"——用户会看见登录页闪一下再消失。
+    LaunchedEffect(nativeBrowseEnabled, server?.id, userState) {
+        if (!nativeBrowseEnabled || userState !is UserState.Available) return@LaunchedEffect
+        server?.let { webCredentialsProvider.prime(it) }
+    }
+
+    // serverState / userState / 开关共同决定入口：
+    // - 关掉原生浏览：维持旧行为，直接进网页；
+    // - 打开原生浏览且已有登录态：首页；
+    // - 打开但还没有用户：原生登录页。
+    // userState 的 Pending 阶段什么都不做 —— 冷启动时它和 serverState 不同步落定，
+    // 抢跑会把已有账号的用户闪一下登录页。
+    // 开关不在 key 里：切换开关有自己的 effect（上面那条），放进来会让两条 effect
+    // 同时对同一个变化做出导航。
+    LaunchedEffect(serverState, userState) {
         when (val state = serverState) {
             is ServerState.Available -> {
-                if (navController.currentDestination?.route != Routes.WEB) {
-                    navController.navigate(Routes.WEB) {
-                        popUpTo(navController.graph.findStartDestination().id) {
-                            inclusive = true
+                // 只在"入口页"上做重定向。这个 effect 的 key 里有 userState，而网页连上
+                // 之后会通过 /Sessions/Capabilities 反过来刷新 userState —— 不限定当前
+                // 页面的话，刚从设置里进兼容模式就会被重新导航回首页，用户看到网页一闪
+                // 就没了。
+                val route = navController.currentDestination?.route
+                val atEntry = route == null || route == Routes.CONNECT || route == Routes.LOGIN
+                val target = when {
+                    !nativeBrowseEnabled -> Routes.WEB.takeIf { atEntry }
+                    userState is UserState.Available -> Routes.HOME.takeIf { atEntry }
+                    // 登录态被清掉（登出/换号）：无论停在哪一页都要回登录页。
+                    userState is UserState.Unset -> Routes.LOGIN
+                    else -> null
+                }
+                if (target != null && route != target) {
+                    navController.navigate(target) {
+                        // 登录页要留在选服页之上：从登录返回应该回到服务器列表，
+                        // 而不是退出应用。
+                        if (target == Routes.LOGIN) {
+                            popUpTo(Routes.CONNECT) { inclusive = false }
+                        } else {
+                            popUpTo(navController.graph.findStartDestination().id) {
+                                inclusive = true
+                            }
                         }
                     }
                 }
                 connectExternalError = false
             }
+
             ServerState.Unset -> {
-                if (navController.currentDestination?.route == Routes.WEB) {
+                if (navController.currentDestination?.route != Routes.CONNECT) {
                     navController.navigate(Routes.CONNECT) {
-                        popUpTo(Routes.WEB) { inclusive = true }
+                        popUpTo(navController.graph.findStartDestination().id) {
+                            inclusive = true
+                        }
                     }
                 }
             }
+
             ServerState.Pending -> Unit
         }
     }
@@ -118,6 +240,14 @@ fun JellyfinNavHost(
             when (event) {
                 NavigationEvent.OpenSettings -> navController.navigate(Routes.SETTINGS)
                 NavigationEvent.OpenDownloads -> navController.navigate(Routes.DOWNLOADS)
+                NavigationEvent.CloseWeb -> {
+                    // 网页退到自己首页了：关掉兼容模式，回原生界面。
+                    // 这里卸载而不是只切可见性 —— 兼容模式是低频入口，离开后没有理由
+                    // 继续养着一个 Chromium 渲染进程，那正是这次改造要省掉的开销。
+                    webMounted = false
+                    webViewState.connected = false
+                    navController.popBackStack(Routes.WEB, inclusive = true)
+                }
                 NavigationEvent.LaunchPlayer -> {
                     // 防御：仅 ExoPlayer/mpv 两种内核会进入原生播放器
                     // （PlayerViewModel.setupPlayer() 对其他类型会抛 IllegalArgumentException；
@@ -128,10 +258,25 @@ fun JellyfinNavHost(
         }
     }
 
+    // 切一级页：先退回首页，再压入目标页。返回栈里一级页因此永远只有一层 ——
+    // 否则「首页 → 搜索 → 我的 → 搜索」会堆出一串同级页面，返回键要按好几次
+    // 才退得出去。
+    val selectTab: (MainTab) -> Unit = { tab ->
+        if (currentRoute != tab.route) {
+            navController.popBackStack(Routes.HOME, inclusive = false)
+            if (tab.route != Routes.HOME) {
+                navController.navigate(tab.route) { launchSingleTop = true }
+            }
+        }
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         // 常驻网页宿主，位于导航层之下。路由切换只是切可见性（WebView 留在窗口里），
         // 这是"返回网页偶发全黑、点一下才恢复"在结构上的根治点，详见 [WebViewHost]。
-        if (server != null) {
+        //
+        // 原生浏览开启时不预挂载：WebView 一旦实例化就会下载整套 webapp、常驻一个
+        // Chromium 渲染进程，那正是这次改造要省掉的开销。只有进入兼容模式才按需创建。
+        if (server != null && (!nativeBrowseEnabled || webMounted)) {
             WebViewHost(
                 server = server,
                 state = webViewState,
@@ -147,43 +292,140 @@ fun JellyfinNavHost(
             )
         }
 
-        NavHost(
-            navController = navController,
+        // 一级页底部挂导航条，其余页面（详情/库/设置）让 NavHost 占满整屏。
+        // contentWindowInsets 置空：状态栏由各页自己的 Scaffold 处理，这里只负责底栏，
+        // 否则会变成「外层让一次系统栏、内层再让一次」。
+        val currentTab = MainTab.ofRoute(currentRoute)
+        Scaffold(
             modifier = Modifier.fillMaxSize(),
-            startDestination = Routes.CONNECT,
-            // 默认 700ms 淡入淡出必须关掉：web 已是空壳，转场只会让设置页在半透明
-            // 阶段露出下方的网页，也把"路由切换"拉成一段可见性竞态窗口。
-            enterTransition = { EnterTransition.None },
-            exitTransition = { ExitTransition.None },
-            popEnterTransition = { EnterTransition.None },
-            popExitTransition = { ExitTransition.None },
-        ) {
-            composable(Routes.CONNECT) {
-                ConnectScreen(
-                    mainViewModel = mainViewModel,
-                    showExternalConnectionError = connectExternalError,
-                    backDispatcher = backDispatcher,
-                )
-            }
-            // 空壳目的地：网页由 NavHost 下方的常驻宿主渲染。它仍然需要存在 ——
-            // 它占住返回栈位置（设置/下载页 pop 回来就是它），也是"网页在栈顶"的依据。
-            composable(Routes.WEB) { }
-            composable(Routes.DOWNLOADS) {
-                DownloadsScreen(
-                    onBackPressed = { navController.popBackStack() },
-                    backDispatcher = backDispatcher,
-                )
-            }
-            composable(Routes.SETTINGS) {
-                SettingsScreen(
-                    onBack = { navController.popBackStack() },
-                    onOpenMpvConfigEditor = { navController.navigate(Routes.MPV_CONFIG_EDITOR) },
-                )
-            }
-            composable(Routes.MPV_CONFIG_EDITOR) {
-                MpvConfigEditorScreen(
-                    onBack = { navController.popBackStack() },
-                )
+            // 透明容器：`web` 是空壳目的地，网页由下层的常驻宿主渲染。Scaffold 默认会
+            // 铺一层不透明的 background，正好把兼容模式整屏盖成黑色。
+            containerColor = Color.Transparent,
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            bottomBar = {
+                if (currentTab != null) {
+                    MainBottomBar(currentTab = currentTab, onSelect = selectTab)
+                }
+            },
+        ) { navPadding ->
+            NavHost(
+                navController = navController,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(navPadding)
+                    // 底栏自己已经让出系统导航栏；把它标记为已消费，否则下方页面的
+                    // Scaffold 会再让一条安全区，内容和底栏之间多出一道空白。
+                    .then(
+                        if (currentTab != null) {
+                            Modifier.consumeWindowInsets(WindowInsets.navigationBars)
+                        } else {
+                            Modifier
+                        },
+                    ),
+                startDestination = Routes.CONNECT,
+                // 默认 700ms 淡入淡出必须关掉：web 已是空壳，转场只会让设置页在半透明
+                // 阶段露出下方的网页，也把"路由切换"拉成一段可见性竞态窗口。
+                enterTransition = { EnterTransition.None },
+                exitTransition = { ExitTransition.None },
+                popEnterTransition = { EnterTransition.None },
+                popExitTransition = { ExitTransition.None },
+            ) {
+                composable(Routes.CONNECT) {
+                    ConnectScreen(
+                        mainViewModel = mainViewModel,
+                        showExternalConnectionError = connectExternalError,
+                        backDispatcher = backDispatcher,
+                    )
+                }
+                // 空壳目的地：网页由 NavHost 下方的常驻宿主渲染。它仍然需要存在 ——
+                // 它占住返回栈位置（设置/下载页 pop 回来就是它），也是"网页在栈顶"的依据。
+                composable(Routes.WEB) { }
+                composable(Routes.LOGIN) {
+                    // 登录页只可能在"已选服务器、还没有用户"时停留；serverState 变 Unset 时
+                    // 上层已经导航回 connect，这里给 null 兜底避免闪退。
+                    (serverState as? ServerState.Available)?.server?.let { server ->
+                        LoginScreen(
+                            server = server,
+                            mainViewModel = mainViewModel,
+                            onBack = { navController.popBackStack() },
+                        )
+                    }
+                }
+                composable(Routes.HOME) {
+                    HomeScreen(
+                        onItemClick = { itemId -> navController.navigate(Routes.itemDetail(itemId)) },
+                        onLibraryClick = { library -> navController.navigate(Routes.library(library)) },
+                    )
+                }
+                composable(Routes.SEARCH) {
+                    SearchScreen(
+                        onItemClick = { itemId -> navController.navigate(Routes.itemDetail(itemId)) },
+                    )
+                }
+                composable(Routes.PROFILE) {
+                    ProfileScreen(
+                        serverHostname = server?.hostname.orEmpty(),
+                        onOpenDownloads = { navController.navigate(Routes.DOWNLOADS) },
+                        onOpenSettings = { navController.navigate(Routes.SETTINGS) },
+                        // 兼容模式：挂载 WebView 并把栈顶切到 web 空壳目的地。
+                        onOpenWebInterface = { navController.navigate(Routes.WEB) },
+                        onSignOut = mainViewModel::logout,
+                    )
+                }
+                composable(
+                    route = Routes.LIBRARY,
+                    arguments = listOf(
+                        navArgument("libraryId") { type = NavType.StringType },
+                        navArgument("title") {
+                            type = NavType.StringType
+                            defaultValue = ""
+                        },
+                        navArgument("collectionType") {
+                            type = NavType.StringType
+                            defaultValue = ""
+                        },
+                    ),
+                ) { entry ->
+                    entry.arguments?.getString("libraryId")?.toUUIDOrNull()?.let { libraryId ->
+                        LibraryBrowseScreen(
+                            libraryId = libraryId,
+                            libraryName = entry.arguments?.getString("title").orEmpty(),
+                            collectionType = entry.arguments?.getString("collectionType")
+                                ?.takeIf { it.isNotEmpty() }
+                                ?.let { runCatching { CollectionType.valueOf(it) }.getOrNull() },
+                            onBack = { navController.popBackStack() },
+                            onItemClick = { itemId -> navController.navigate(Routes.itemDetail(itemId)) },
+                        )
+                    }
+                }
+                composable(
+                    route = Routes.ITEM_DETAIL,
+                    arguments = listOf(navArgument("itemId") { type = NavType.StringType }),
+                ) { entry ->
+                    entry.arguments?.getString("itemId")?.toUUIDOrNull()?.let { itemId ->
+                        ItemDetailScreen(
+                            itemId = itemId,
+                            onBack = { navController.popBackStack() },
+                        )
+                    }
+                }
+                composable(Routes.DOWNLOADS) {
+                    DownloadsScreen(
+                        onBackPressed = { navController.popBackStack() },
+                        backDispatcher = backDispatcher,
+                    )
+                }
+                composable(Routes.SETTINGS) {
+                    SettingsScreen(
+                        onBack = { navController.popBackStack() },
+                        onOpenMpvConfigEditor = { navController.navigate(Routes.MPV_CONFIG_EDITOR) },
+                    )
+                }
+                composable(Routes.MPV_CONFIG_EDITOR) {
+                    MpvConfigEditorScreen(
+                        onBack = { navController.popBackStack() },
+                    )
+                }
             }
         }
 
@@ -219,10 +461,17 @@ fun JellyfinNavHost(
         // 全局提示宿主：放在这里（而不是 Activity）才能读到播放器浮层状态。
         // 播放器可见时抬到底栏之上，否则「播放信息已复制」这类提示会正好盖住
         // 进度条与操作按钮，反馈反而挡住了它正在反馈的控件。
+        // 一级页同理：底栏 80dp，压在上面会让三个 tab 都点不到。
         AppSnackbarHost(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = if (playerVisible) 120.dp else 0.dp),
+                .padding(
+                    bottom = when {
+                        playerVisible -> 120.dp
+                        currentTab != null -> 80.dp
+                        else -> 0.dp
+                    },
+                ),
         )
     }
 }

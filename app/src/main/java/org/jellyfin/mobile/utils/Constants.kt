@@ -43,6 +43,8 @@ object Constants {
     // Preference keys
     const val PREF_SERVER_ID = "pref_server_id"
     const val PREF_USER_ID = "pref_user_id"
+    /** 原生浏览界面（实验）。关闭时仍是原来的 WebView 界面。 */
+    const val PREF_NATIVE_BROWSE = "pref_native_browse"
     const val PREF_INSTANCE_URL = "pref_instance_url"
     const val PREF_IGNORE_BATTERY_OPTIMIZATIONS = "pref_ignore_battery_optimizations"
     const val PREF_IGNORE_WEBVIEW_CHECKS = "pref_ignore_webview_checks"

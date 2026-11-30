@@ -32,6 +32,7 @@ import okhttp3.OkHttpClient
 import org.jellyfin.mobile.MainViewModel
 import org.jellyfin.mobile.bridge.MediaSegments
 import org.jellyfin.mobile.bridge.NativePlayer
+import org.jellyfin.mobile.data.item.ItemRepository
 import org.jellyfin.mobile.downloads.DownloadManager
 import org.jellyfin.mobile.downloads.DownloadNotificationManager
 import org.jellyfin.mobile.downloads.DownloadProgressTracker
@@ -57,12 +58,14 @@ import org.jellyfin.mobile.update.UpdateDialogStateHolder
 import org.jellyfin.mobile.update.UpdateManager
 import org.jellyfin.mobile.ui.dialog.DialogCoordinator
 import org.jellyfin.mobile.ui.dialog.WebViewDialogState
+import org.jellyfin.mobile.ui.image.JellyfinImageRequests
 import org.jellyfin.mobile.ui.components.SnackbarController
 import org.jellyfin.mobile.utils.Constants
 import org.jellyfin.mobile.utils.PermissionRequestHelper
 import org.jellyfin.mobile.utils.extractId
 import org.jellyfin.mobile.utils.isLowRamDevice
 import org.jellyfin.mobile.webapp.RemoteVolumeProvider
+import org.jellyfin.mobile.webapp.WebCredentialsProvider
 import org.jellyfin.mobile.webapp.WebappFunctionChannel
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.util.AuthorizationHeaderBuilder
@@ -94,11 +97,18 @@ val applicationModule = module {
     // Controllers
     single { ApiClientController(get(), get(), get(), get(), get()) }
 
+    // 浏览界面的数据入口与图片请求构造
+    single { ItemRepository(get(), get()) }
+    single { JellyfinImageRequests(get()) }
+
+    // 兼容模式：把原生登录态交给网页
+    single { WebCredentialsProvider(get()) }
+
     // Event handlers and channels
     single { PlaybackLauncher() }
     single { PlaybackController() }
     single { RemotePlaybackState() }
-    single { ActivityEventHandler(get(), get()) }
+    single { ActivityEventHandler(get(), get(), get()) }
     single { WebappFunctionChannel() }
 
     // Bridge interfaces

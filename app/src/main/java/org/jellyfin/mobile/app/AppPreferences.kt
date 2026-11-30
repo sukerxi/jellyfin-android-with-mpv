@@ -105,6 +105,15 @@ class AppPreferences(context: Context) {
         get() = snapshot[KEY_IGNORE_BATTERY_OPTIMIZATIONS] ?: false
         set(value) = persistValue(KEY_IGNORE_BATTERY_OPTIMIZATIONS, value)
 
+    /**
+     * 原生浏览界面。默认关闭：在它覆盖到足够的页面之前，打开应用应该还是原来那个能用的界面。
+     */
+    var nativeBrowseEnabled: Boolean
+        get() = snapshot[KEY_NATIVE_BROWSE] ?: true
+        set(value) = persistValue(KEY_NATIVE_BROWSE, value)
+    val nativeBrowseEnabledFlow: Flow<Boolean> =
+        preferenceFlow(KEY_NATIVE_BROWSE, true)
+
     var ignoreWebViewChecks: Boolean
         get() = snapshot[KEY_IGNORE_WEBVIEW_CHECKS] ?: false
         set(value) = persistValue(KEY_IGNORE_WEBVIEW_CHECKS, value)
@@ -317,6 +326,8 @@ class AppPreferences(context: Context) {
         private val KEY_USER_ID = longPreferencesKey(Constants.PREF_USER_ID)
         private val KEY_IGNORE_BATTERY_OPTIMIZATIONS =
             booleanPreferencesKey(Constants.PREF_IGNORE_BATTERY_OPTIMIZATIONS)
+        private val KEY_NATIVE_BROWSE =
+            booleanPreferencesKey(Constants.PREF_NATIVE_BROWSE)
         private val KEY_IGNORE_WEBVIEW_CHECKS =
             booleanPreferencesKey(Constants.PREF_IGNORE_WEBVIEW_CHECKS)
         private val KEY_IGNORE_BLUETOOTH_PERMISSION =

@@ -23,6 +23,10 @@ class MainViewModel(
 
     init {
         viewModelScope.launch {
+            // 先把 ApiClient 的 baseUrl/token 从数据库里恢复出来。旧流程里这一步是
+            // WebView 登录后由 setupUser 顺带完成的；原生界面不等 WebView，必须自己恢复，
+            // 否则冷启动后第一个请求就是 401。
+            apiClientController.loadSavedServerUser()
             refreshServer()
             refreshUser()
         }
@@ -37,6 +41,17 @@ class MainViewModel(
     suspend fun setupUser(serverId: Long, userId: UUID, accessToken: String) {
         apiClientController.setupUser(serverId, userId, accessToken)
         refreshUser()
+    }
+
+    /**
+     * 退出登录。refreshUser() 会把 userState 推到 Unset，导航层据此回到登录页 ——
+     * 退出动作本身不碰导航，避免"谁负责跳转"散落在两个地方。
+     */
+    fun logout() {
+        viewModelScope.launch {
+            apiClientController.logout()
+            refreshUser()
+        }
     }
 
     private suspend fun refreshServer() {

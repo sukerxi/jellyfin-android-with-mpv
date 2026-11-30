@@ -1,0 +1,248 @@
+package org.jellyfin.mobile.ui.components
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.VideoLibrary
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
+import org.jellyfin.mobile.data.item.ArtworkShape
+import org.jellyfin.mobile.data.item.LibraryView
+import org.jellyfin.mobile.data.item.MediaCardItem
+import org.jellyfin.mobile.ui.image.rememberJellyfinImage
+import org.jellyfin.sdk.model.api.ImageType
+
+private val CardCorner = RoundedCornerShape(10.dp)
+private val PosterWidth = 132.dp
+private val ThumbWidth = 208.dp
+
+/**
+ * 海报卡。
+ *
+ * 尺寸是固定的（不给父容器随意伸缩）：LazyRow/LazyGrid 里一张卡的宽度一变，
+ * 图片请求的 cache key 就跟着变，滚动时缓存全废。固定宽度让同一张图只有一种尺寸。
+ *
+ * 网格里例外：[fillWidth] 为 true 时不写死宽度，由调用方用 [width] 告知单元格实际宽度
+ * （用于请求对应尺寸的图），布局则撑满单元格。否则列数一变，卡就会在格子里飘。
+ */
+@Composable
+fun MediaCard(
+    item: MediaCardItem,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    width: Dp = if (item.artwork == ArtworkShape.POSTER) PosterWidth else ThumbWidth,
+    fillWidth: Boolean = false,
+) {
+    val isPoster = item.artwork == ArtworkShape.POSTER
+    val aspect = if (isPoster) 2f / 3f else 16f / 9f
+    val imageHeight = if (isPoster) width * 1.5f else width * 9f / 16f
+
+    Column(
+        modifier = modifier
+            .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier.width(width))
+            .clip(CardCorner)
+            .clickable(onClick = onClick)
+            .padding(bottom = 6.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(aspect)
+                .clip(CardCorner)
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+        ) {
+            val request = rememberJellyfinImage(
+                itemId = item.imageItemId,
+                imageType = item.imageType,
+                tag = item.imageTag,
+                width = width,
+                height = imageHeight,
+            )
+            if (request != null) {
+                AsyncImage(
+                    model = request,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            resumeFraction(item)?.let { fraction ->
+                // 自己画而不是用 LinearProgressIndicator：后者带最小高度、内边距和动画，
+                // 压在 2px 的进度条上会变成一条 4dp 的灰带。
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .background(Color.Black.copy(alpha = 0.45f)),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(fraction)
+                            .fillMaxHeight()
+                            .background(MaterialTheme.colorScheme.primary),
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = item.name,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.titleSmall,
+        )
+        item.subtitle?.let { subtitle ->
+            Text(
+                text = subtitle,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** 0..1 的观看进度；已看完或没开始时返回 null（不画进度条）。 */
+private fun resumeFraction(item: MediaCardItem): Float? {
+    val duration = item.durationTicks ?: return null
+    if (item.resumeTicks <= 0L || duration <= 0L) return null
+    val fraction = (item.resumeTicks.toDouble() / duration.toDouble()).toFloat()
+    return fraction.takeIf { it in 0.01f..0.98f }
+}
+
+/** 媒体库入口卡（16:9）。没有主图时留一个库图标，而不是一块空白。 */
+@Composable
+fun LibraryCard(
+    library: LibraryView,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val width = 160.dp
+    val height = 90.dp
+    Column(
+        modifier = modifier
+            .width(width)
+            .clip(CardCorner)
+            .clickable(onClick = onClick)
+            .padding(bottom = 6.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .clip(CardCorner)
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.VideoLibrary,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            val request = rememberJellyfinImage(
+                itemId = library.id,
+                imageType = ImageType.PRIMARY,
+                tag = library.imageTag,
+                width = width,
+                height = height,
+            )
+            if (request != null) {
+                AsyncImage(
+                    model = request,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = library.name,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.titleSmall,
+        )
+    }
+}
+
+@Composable
+fun SectionTitle(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.titleMedium,
+        modifier = modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 10.dp),
+    )
+}
+
+@Composable
+fun MediaRow(
+    title: String,
+    items: List<MediaCardItem>,
+    onItemClick: (MediaCardItem) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (items.isEmpty()) return
+    Column(modifier = modifier.fillMaxWidth()) {
+        SectionTitle(text = title)
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            items(items = items, key = { it.id }) { item ->
+                MediaCard(item = item, onClick = { onItemClick(item) })
+            }
+        }
+    }
+}
+
+@Composable
+fun LibraryRow(
+    title: String,
+    libraries: List<LibraryView>,
+    onLibraryClick: (LibraryView) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (libraries.isEmpty()) return
+    Column(modifier = modifier.fillMaxWidth()) {
+        SectionTitle(text = title)
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            items(items = libraries, key = { it.id }) { library ->
+                LibraryCard(library = library, onClick = { onLibraryClick(library) })
+            }
+        }
+    }
+}

@@ -71,6 +71,22 @@ class ApiClientController(
         return serverUser
     }
 
+    /**
+     * 退出当前用户：抹掉库里这一行的 token，并清掉当前用户指针。
+     *
+     * 只动本地会话、不调服务端注销：SDK 1.8 的 SessionApi 没有 logout 端点；本地 token
+     * 一清，这个客户端就再也取不到任何数据，等价于网页端退出登录。
+     * 服务器记录与当前选中的服务器都保留 —— 退出登录不该顺带把"连接哪台服务器"也忘掉，
+     * 下次只需重新输密码。
+     */
+    suspend fun logout() {
+        withContext(Dispatchers.IO) {
+            appPreferences.currentUserId?.let { userDao.logout(it) }
+            appPreferences.currentUserId = null
+        }
+        resetApiClientUser()
+    }
+
     suspend fun loadPreviouslyUsedServers(): List<ServerEntity> = withContext(Dispatchers.IO) {
         serverDao.getAllServers().filterNot { server ->
             server.id == appPreferences.currentServerId
