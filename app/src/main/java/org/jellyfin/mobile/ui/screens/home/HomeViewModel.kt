@@ -21,6 +21,7 @@ import org.jellyfin.mobile.data.item.LibraryView
 import org.jellyfin.mobile.data.item.MediaCardItem
 import org.jellyfin.mobile.data.item.isSupportedOnHome
 import org.jellyfin.mobile.settings.HomeLayout
+import org.jellyfin.sdk.api.client.exception.InvalidStatusException
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import timber.log.Timber
@@ -46,6 +47,14 @@ sealed interface HomeUiState {
 /** 一次性提示，文案留在页面里。 */
 sealed interface HomeEvent {
     data object RefreshFailed : HomeEvent
+
+    /**
+     * 服务器明确拒绝了当前令牌（401/403）。
+     *
+     * 冷启动时的会话校验已经拦掉大部分情况，这里兜住"用着用着令牌被吊销"：
+     * 页面除了报错，还要能把用户送回登录页，而不是让他对着一个永远加载不出来的首页。
+     */
+    data object SessionExpired : HomeEvent
 }
 
 /**
@@ -100,6 +109,7 @@ class HomeViewModel : ViewModel(), KoinComponent {
             } catch (e: Exception) {
                 Timber.e(e, "Failed to load home")
                 _state.value = HomeUiState.Error
+                reportIfUnauthorized(e)
             }
         }
     }
@@ -149,9 +159,17 @@ class HomeViewModel : ViewModel(), KoinComponent {
                 } else {
                     _state.value = HomeUiState.Error
                 }
+                reportIfUnauthorized(e)
             } finally {
                 _refreshing.value = false
             }
+        }
+    }
+
+    /** 令牌被拒绝时通知页面：首页在这里没人能救，只能回登录页重新拿一张票。 */
+    private fun reportIfUnauthorized(error: Throwable) {
+        if (error is InvalidStatusException && (error.status == 401 || error.status == 403)) {
+            _events.trySend(HomeEvent.SessionExpired)
         }
     }
 

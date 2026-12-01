@@ -17,6 +17,8 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import org.jellyfin.mobile.MainViewModel
 import org.jellyfin.mobile.R
 import org.jellyfin.mobile.app.AppPreferences
+import org.jellyfin.mobile.app.server
+import org.jellyfin.mobile.app.user
 import org.jellyfin.mobile.downloads.DownloadManager
 import org.jellyfin.mobile.settings.ExternalPlayerPackage
 import org.jellyfin.mobile.ui.utils.shouldShowDownloadSettingsDialog
@@ -60,8 +62,9 @@ suspend fun requestDownload(
     }
 
     // Add actual download
-    val server = mainViewModel.serverState.value.server ?: return
-    val user = mainViewModel.userState.value.user ?: return
+    val session = mainViewModel.state.value
+    val server = session.server ?: return
+    val user = session.user ?: return
 
     downloadManager.enqueueItems(server, user, itemIds)
 }

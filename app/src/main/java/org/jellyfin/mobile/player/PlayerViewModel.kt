@@ -1406,6 +1406,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
                 }
                 Player.STATE_ENDED -> {
                     reportPlaybackStop()
+                    // 诊断用：播完时把队列状态与开关打出来，「为什么不自动下一集」可以直接看这一行。
+                    Timber.d(
+                        "playback ended: autoPlayNext=%b hasNext=%b source=%s",
+                        autoPlayNextEpisodeEnabled,
+                        queueManager.hasNext(),
+                        mediaSourceOrNull?.javaClass?.simpleName,
+                    )
                     if (!autoPlayNextEpisodeEnabled || !queueManager.next()) {
                         // Nothing else to play: end the session so the screen closes and the
                         // next one starts from a clean state.

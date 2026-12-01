@@ -39,9 +39,10 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import org.jellyfin.mobile.MainViewModel
 import org.jellyfin.mobile.R
-import org.jellyfin.mobile.ServerState
-import org.jellyfin.mobile.UserState
 import org.jellyfin.mobile.app.AppPreferences
+import org.jellyfin.mobile.app.SessionState
+import org.jellyfin.mobile.app.server
+import org.jellyfin.mobile.app.user
 import org.jellyfin.mobile.bridge.NativePlayer
 import org.jellyfin.mobile.data.item.LibraryView
 import org.jellyfin.mobile.events.ActivityEventHandler
@@ -139,8 +140,7 @@ fun JellyfinNavHost(
     webCredentialsProvider: WebCredentialsProvider = koinInject(),
 ) {
     val navController = rememberNavController()
-    val serverState by mainViewModel.serverState.collectAsStateWithLifecycle()
-    val userState by mainViewModel.userState.collectAsStateWithLifecycle()
+    val sessionState by mainViewModel.state.collectAsStateWithLifecycle()
     // 开关是实验性质：关掉时完全走旧路径，行为与改造前一致。
     val nativeBrowseEnabled by appPreferences.nativeBrowseEnabledFlow
         .collectAsState(initial = appPreferences.nativeBrowseEnabled)
@@ -155,7 +155,7 @@ fun JellyfinNavHost(
     // 生命周期回调 —— 靠这个计数通知"你的数据可能变了"（目前只有详情页需要）。
     var playbackRefreshTick by remember { mutableIntStateOf(0) }
 
-    val server = (serverState as? ServerState.Available)?.server
+    val server = sessionState.server
 
     // 常驻宿主的连接状态：与 WebView 实例同寿命（随 server.id 重建），
     // 返回键仲裁点用它判断"返回是否该交给 webapp"。
@@ -198,7 +198,7 @@ fun JellyfinNavHost(
                 // 网页重新成为主界面：必须是挂载状态，否则 web 路由下没有 WebView。
                 Routes.WEB
             }
-            userState is UserState.Available -> {
+            sessionState is SessionState.SignedIn -> {
                 // 原生浏览接手：网页没有理由继续挂在窗口里（见 webMounted 的说明）。
                 webMounted = false
                 Routes.HOME
@@ -215,69 +215,75 @@ fun JellyfinNavHost(
     //
     // 放在这里而不是等 WebView 组合时：WebView 一开始加载主文档就要用凭证，等页面
     // 起来再补就只能"重载一次"——用户会看见登录页闪一下再消失。
-    LaunchedEffect(nativeBrowseEnabled, server?.id, userState) {
-        if (!nativeBrowseEnabled || userState !is UserState.Available) return@LaunchedEffect
+    LaunchedEffect(nativeBrowseEnabled, server?.id, sessionState) {
+        if (!nativeBrowseEnabled || sessionState !is SessionState.SignedIn) return@LaunchedEffect
         server?.let { webCredentialsProvider.prime(it) }
     }
 
-    // serverState / userState / 开关共同决定入口：
+    // 会话状态与开关共同决定入口：
     // - 关掉原生浏览：维持旧行为，直接进网页；
-    // - 打开原生浏览且已有登录态：首页；
-    // - 打开但还没有用户：原生登录页。
-    // userState 的 Pending 阶段什么都不做 —— 冷启动时它和 serverState 不同步落定，
-    // 抢跑会把已有账号的用户闪一下登录页。
+    // - 打开原生浏览且已登录：首页；
+    // - 打开但还没有可用登录态：原生登录页。
+    // Loading 阶段什么都不做 —— 冷启动时它代表"正在向服务器确认本地令牌"，
+    // 抢跑会先闪一下首页再退回登录页。
     // 开关不在 key 里：切换开关有自己的 effect（上面那条），放进来会让两条 effect
     // 同时对同一个变化做出导航。
-    LaunchedEffect(serverState, userState) {
-        when (val state = serverState) {
-            is ServerState.Available -> {
-                // 只在"入口页"上做重定向。这个 effect 的 key 里有 userState，而网页连上
-                // 之后会通过 /Sessions/Capabilities 反过来刷新 userState —— 不限定当前
-                // 页面的话，刚从设置里进兼容模式就会被重新导航回首页，用户看到网页一闪
-                // 就没了。
+    LaunchedEffect(sessionState) {
+        when (val state = sessionState) {
+            SessionState.Loading -> Unit
+
+            // 有服务器、没有可用登录态（首次登录、登出、令牌被服务器拒绝）。
+            // 无论停在哪一层页面都要回登录页。
+            is SessionState.NeedsLogin -> {
+                val route = navController.currentDestination?.route
+                val target = when {
+                    !nativeBrowseEnabled -> Routes.WEB.takeIf { route != Routes.WEB }
+                    route == Routes.LOGIN -> null
+                    else -> Routes.LOGIN
+                }
+                if (target == null) return@LaunchedEffect
+                if (target == Routes.LOGIN) {
+                    // 登录页必须压在选服页之上：登录页的返回箭头就是"换服务器或手动输入地址"。
+                    // 登出可能发生在任意一层页面，而登录成功时 CONNECT 已经被 inclusive 弹掉；
+                    // popUpTo 找不到目标时不会弹任何东西，登录页就会直接压在「我的」这类页面上，
+                    // 返回箭头落到业务页，用户再也回不到选服页。
+                    // popUpTo 根图可以可靠清空整栈（根图条目始终在返回栈最底下），
+                    // 再把 [选服页 → 登录页] 重新压成登录流程。
+                    navController.navigate(Routes.CONNECT) {
+                        popUpTo(navController.graph.id) { inclusive = true }
+                    }
+                    navController.navigate(Routes.LOGIN)
+                } else {
+                    navController.navigate(target) {
+                        popUpTo(navController.graph.findStartDestination().id) { inclusive = true }
+                    }
+                }
+            }
+
+            is SessionState.SignedIn -> {
+                // 只在"入口页"上做重定向：兼容模式下网页会用 /Sessions/Capabilities
+                // 反过来刷新会话，不限定页面的话，刚从设置进网页就会被拽回首页。
                 val route = navController.currentDestination?.route
                 val atEntry = route == null || route == Routes.CONNECT || route == Routes.LOGIN
                 val target = when {
                     !nativeBrowseEnabled -> Routes.WEB.takeIf { atEntry }
-                    userState is UserState.Available -> Routes.HOME.takeIf { atEntry }
-                    // 登录态被清掉（登出/换号）：无论停在哪一页都要回登录页。
-                    userState is UserState.Unset -> Routes.LOGIN
-                    else -> null
+                    else -> Routes.HOME.takeIf { atEntry }
                 }
                 if (target != null && route != target) {
-                    if (target == Routes.LOGIN) {
-                        // 登录页必须压在选服页之上：登录页的返回箭头就是"换服务器或手动输入地址"。
-                        // 登出可能发生在任意一层页面，而登录成功时 CONNECT 已经被 inclusive 弹掉；
-                        // popUpTo 找不到目标时不会弹任何东西，登录页就会直接压在「我的」这类页面上，
-                        // 返回箭头落到业务页，用户再也回不到选服页。
-                        // popUpTo 根图可以可靠清空整栈（根图条目始终在返回栈最底下），
-                        // 再把 [选服页 → 登录页] 重新压成登录流程。
-                        navController.navigate(Routes.CONNECT) {
-                            popUpTo(navController.graph.id) { inclusive = true }
-                        }
-                        navController.navigate(Routes.LOGIN)
-                    } else {
-                        navController.navigate(target) {
-                            popUpTo(navController.graph.findStartDestination().id) {
-                                inclusive = true
-                            }
-                        }
+                    navController.navigate(target) {
+                        popUpTo(navController.graph.findStartDestination().id) { inclusive = true }
                     }
                 }
                 connectExternalError = false
             }
 
-            ServerState.Unset -> {
+            SessionState.NeedsServer -> {
                 if (navController.currentDestination?.route != Routes.CONNECT) {
                     navController.navigate(Routes.CONNECT) {
-                        popUpTo(navController.graph.findStartDestination().id) {
-                            inclusive = true
-                        }
+                        popUpTo(navController.graph.findStartDestination().id) { inclusive = true }
                     }
                 }
             }
-
-            ServerState.Pending -> Unit
         }
     }
 
@@ -399,11 +405,12 @@ fun JellyfinNavHost(
                 // 它占住返回栈位置（设置/下载页 pop 回来就是它），也是"网页在栈顶"的依据。
                 composable(Routes.WEB) { }
                 composable(Routes.LOGIN) {
-                    // 登录页只可能在"已选服务器、还没有用户"时停留；serverState 变 Unset 时
+                    // 登录页只可能在"已选服务器、还没有可用登录态"时停留；服务器消失时
                     // 上层已经导航回 connect，这里给 null 兜底避免闪退。
-                    (serverState as? ServerState.Available)?.server?.let { server ->
+                    (sessionState as? SessionState.NeedsLogin)?.let { state ->
                         LoginScreen(
-                            server = server,
+                            server = state.server,
+                            reason = state.reason,
                             mainViewModel = mainViewModel,
                             onBack = { navController.popBackStack() },
                         )
@@ -414,6 +421,7 @@ fun JellyfinNavHost(
                         onItemClick = { itemId -> navController.navigate(Routes.itemDetail(itemId)) },
                         onLibraryClick = { library -> navController.navigate(Routes.library(library)) },
                         onOpenMore = { kind, title -> navController.navigate(Routes.more(kind, title)) },
+                        onSessionExpired = mainViewModel::onSessionExpired,
                         reselectEvents = homeReselects,
                     )
                 }

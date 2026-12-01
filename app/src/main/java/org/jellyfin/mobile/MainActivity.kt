@@ -170,6 +170,9 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         orientationListener.enable()
+        // 回到前台时确认一次登录态（内部节流）。令牌可能在应用退到后台期间被吊销，
+        // 不确认的话，回来点开任何页面都是一片空白。
+        mainViewModel.revalidateSession()
     }
 
     @Deprecated("Deprecated in Java")

@@ -59,8 +59,8 @@ import kotlinx.coroutines.launch
 import org.jellyfin.mobile.BuildConfig
 import org.jellyfin.mobile.MainViewModel
 import org.jellyfin.mobile.R
-import org.jellyfin.mobile.UserState
 import org.jellyfin.mobile.app.AppPreferences
+import org.jellyfin.mobile.app.user
 import org.jellyfin.mobile.bridge.ExternalPlayer
 import org.jellyfin.mobile.bridge.MediaSegments
 import org.jellyfin.mobile.bridge.NativeInterface
@@ -349,10 +349,9 @@ private fun WebViewHostContent(
                 if (!appPreferences.nativeBrowseEnabled) {
                     null
                 } else {
-                    // userState 是 StateFlow，可以直接读当前值；凭证必须在这里现取，
+                    // session 是 StateFlow，可以直接读当前值；凭证必须在这里现取，
                     // 组合期缓存下来会在切换用户后继续用旧 token。
-                    (mainViewModel.userState.value as? UserState.Available)
-                        ?.user
+                    mainViewModel.state.value.user
                         ?.let { user -> webCredentialsProvider.toLocalStorageScript(server, user) }
                 }
             },

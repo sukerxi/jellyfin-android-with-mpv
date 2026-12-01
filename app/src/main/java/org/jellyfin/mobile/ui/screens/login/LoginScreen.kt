@@ -36,11 +36,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import org.jellyfin.mobile.MainViewModel
 import org.jellyfin.mobile.R
+import org.jellyfin.mobile.app.SessionState
 import org.jellyfin.mobile.data.entity.ServerEntity
 
 /**
@@ -55,6 +57,7 @@ fun LoginScreen(
     server: ServerEntity,
     mainViewModel: MainViewModel,
     onBack: () -> Unit,
+    reason: SessionState.LoginReason = SessionState.LoginReason.NONE,
     viewModel: LoginViewModel = viewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -101,6 +104,23 @@ fun LoginScreen(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            // 会话被服务器拒绝、或刚主动退出时回到这里：说清楚"为什么要重新登录"，
+            // 否则"突然被弹回登录页"看起来像应用坏了。
+            if (reason != SessionState.LoginReason.NONE) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = stringResource(
+                        if (reason == SessionState.LoginReason.EXPIRED) {
+                            R.string.login_session_expired
+                        } else {
+                            R.string.login_signed_out
+                        },
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    textAlign = TextAlign.Center,
+                )
+            }
             Spacer(modifier = Modifier.height(28.dp))
 
             OutlinedTextField(

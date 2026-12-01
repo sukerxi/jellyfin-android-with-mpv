@@ -468,6 +468,7 @@
     <string name="browse_recently_added">Recently added</string>
     <string name="browse_latest">Recently added</string>
     <string name="browse_empty">Nothing here yet</string>
+    <string name="browse_empty_no_libraries">This server has no media libraries you can access</string>
     <string name="browse_error">Couldn\'t load this page</string>
     <string name="browse_retry">Retry</string>
     <string name="browse_play">Play</string>
@@ -491,6 +492,8 @@
     <string name="login_error_credentials">Wrong username or password</string>
     <string name="login_error_network">Can\'t reach the server</string>
     <string name="login_error_generic">Sign-in failed</string>
+    <string name="login_session_expired">Your session has expired. Please sign in again.</string>
+    <string name="login_signed_out">You have signed out.</string>
 
     <!-- Native browsing preference -->
     <string name="pref_category_browse">Browsing</string>

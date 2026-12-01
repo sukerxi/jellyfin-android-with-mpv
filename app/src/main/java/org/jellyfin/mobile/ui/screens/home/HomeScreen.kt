@@ -49,6 +49,7 @@ fun HomeScreen(
     onItemClick: (UUID) -> Unit,
     onLibraryClick: (LibraryView) -> Unit,
     onOpenMore: (ItemListKind, String) -> Unit,
+    onSessionExpired: () -> Unit = {},
     reselectEvents: Flow<Unit> = emptyFlow(),
     viewModel: HomeViewModel = viewModel(),
 ) {
@@ -73,6 +74,9 @@ fun HomeScreen(
         viewModel.events.collect { event ->
             when (event) {
                 HomeEvent.RefreshFailed -> snackbarController.show(refreshFailedMessage)
+                // 令牌失效：交给会话层统一处理（清本地登录态并回登录页）。首页自己
+                // 没法修——留在这里只能看到一个永远加载不出来的页面。
+                HomeEvent.SessionExpired -> onSessionExpired()
             }
         }
     }
@@ -112,7 +116,21 @@ fun HomeScreen(
                     content.sectionsWithContent(layout)
                 }
                 if (sections.isEmpty()) {
-                    BrowseEmpty(modifier = contentModifier)
+                    // 空首页必须能自救：一个没有任何说明、也没有按钮的空白页，用户只能
+                    // 卸载重装。区分"服务器上没有我能看的库"和"库有了但还没内容"，
+                    // 两种都给一个重新加载的出口。
+                    BrowseEmpty(
+                        modifier = contentModifier,
+                        message = stringResource(
+                            if (content.libraries.isEmpty()) {
+                                R.string.browse_empty_no_libraries
+                            } else {
+                                R.string.browse_empty
+                            },
+                        ),
+                        actionLabel = stringResource(R.string.browse_retry),
+                        onAction = viewModel::refresh,
+                    )
                 } else {
                     PullToRefreshBox(
                         isRefreshing = refreshing,

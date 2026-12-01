@@ -64,12 +64,15 @@ fun BrowseError(
 fun BrowseEmpty(
     modifier: Modifier = Modifier,
     message: String = stringResource(R.string.browse_empty),
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
 ) {
-    Box(
+    Column(
         modifier = modifier
             .fillMaxSize()
             .padding(horizontal = 32.dp),
-        contentAlignment = Alignment.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
     ) {
         Text(
             text = message,
@@ -77,5 +80,12 @@ fun BrowseEmpty(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
+        // 空态带一个出口：没有动作的空白页会让人以为应用坏了，只能重启碰运气。
+        if (actionLabel != null && onAction != null) {
+            Spacer(modifier = Modifier.height(16.dp))
+            Button(onClick = onAction) {
+                Text(text = actionLabel)
+            }
+        }
     }
 }

@@ -51,6 +51,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.jellyfin.mobile.R
 import org.jellyfin.mobile.app.ApiClientController
@@ -139,10 +140,21 @@ fun ServerSelection(
         externalError = false
         checkUrlState = CheckUrlState.Pending
         coroutineScope.launch {
-            val state = connectionHelper.checkServerUrl(hostname)
-            checkUrlState = state
+            val state = try {
+                connectionHelper.checkServerUrl(hostname)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                CheckUrlState.Error(null)
+            }
             if (state is CheckUrlState.Success) {
+                // 地址没问题就交给会话层：它要读本地登录态、必要时向服务器确认令牌。
+                // 这期间保持 Pending —— 否则按钮立刻恢复可点，用户会在一次连接还没落定时
+                // 再连一次，两个会话初始化并发执行。
                 onConnected(state.address)
+                checkUrlState = state
+            } else {
+                checkUrlState = state
             }
         }
     }
