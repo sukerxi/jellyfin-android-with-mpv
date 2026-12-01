@@ -99,10 +99,12 @@ fun ItemDetailScreen(
     // "为什么按钮又弹回来了"。
     val snackbarController: SnackbarController = koinInject()
     val actionFailedMessage = stringResource(R.string.browse_action_failed)
+    val nothingToPlayMessage = stringResource(R.string.browse_no_episodes)
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             when (event) {
                 DetailEvent.ActionFailed -> snackbarController.show(actionFailedMessage)
+                DetailEvent.NothingToPlay -> snackbarController.show(nothingToPlayMessage)
             }
         }
     }
@@ -203,6 +205,10 @@ private fun DetailBody(
                     onSeasonSelected = onSeasonSelected,
                 )
             }
+        }
+        // 季详情没有季选择器，但同样要把集列表画出来：从「最近添加」的「第 N 季」
+        // 卡片直接进来时，这里就是用户唯一能看到这一季有哪些集的地方。
+        if (content.seasons.isNotEmpty() || content.episodes.isNotEmpty()) {
             item(key = "episodes_title") {
                 SectionTitle(text = stringResource(R.string.browse_episodes))
             }

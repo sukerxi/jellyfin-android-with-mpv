@@ -141,7 +141,10 @@ fun HomeScreen(
                                         contentType = { "media_row:poster" },
                                     ) { latestSection ->
                                         MediaRow(
-                                            title = latestSection.library.name,
+                                            // 标题先写「最近添加」，库名作为后缀：只写库名会让人
+                                            // 以为这是「进入某个库」的入口，而不是一行最新入库的内容。
+                                            title = stringResource(R.string.browse_latest) +
+                                                " · " + latestSection.library.name,
                                             items = latestSection.items,
                                             onItemClick = { onItemClick(it.id) },
                                             // "最近添加"没有 startIndex，翻不了页；它的"全部"

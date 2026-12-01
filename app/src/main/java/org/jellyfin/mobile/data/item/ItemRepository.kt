@@ -331,6 +331,28 @@ class ItemRepository(
     }
 
     /**
+     * 某一季下的单集。
+     *
+     * 「最近添加」会把新入库的「第 N 季」直接摆在首页，点进去是季详情；它拿不到
+     * seriesId 去走 /Shows/{seriesId}/Episodes，所以按 parentId 取季下的单集。
+     * 排序与 [getEpisodes] 一致，否则详情页的集序和剧集详情里的不一致。
+     */
+    suspend fun getSeasonEpisodes(seasonId: UUID): List<MediaCardItem> = withContext(Dispatchers.IO) {
+        apiClient.itemsApi.getItems(
+            GetItemsRequest(
+                userId = requireUserId(),
+                parentId = seasonId,
+                includeItemTypes = setOf(BaseItemKind.EPISODE),
+                sortBy = listOf(ItemSortBy.INDEX_NUMBER),
+                fields = emptySet(),
+                enableUserData = true,
+                imageTypeLimit = 1,
+                enableImageTypes = cardImageTypes,
+            ),
+        ).content.items.orEmpty().map { it.toCard() }
+    }
+
+    /**
      * 媒体库分页。
      *
      * 排序/筛选参数怎么拼只在这一处实现，页面只负责把用户的选择传进来。

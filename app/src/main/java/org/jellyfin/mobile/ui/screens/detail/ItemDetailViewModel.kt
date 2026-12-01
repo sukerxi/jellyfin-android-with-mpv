@@ -56,6 +56,9 @@ sealed interface DetailUiState {
 /** 一次性提示。文案留在页面里，ViewModel 不拼 UI 字符串。 */
 sealed interface DetailEvent {
     data object ActionFailed : DetailEvent
+
+    /** 容器条目（剧集/季/合集）下面没有可播的内容，点了播放也不能一声不吭。 */
+    data object NothingToPlay : DetailEvent
 }
 
 /**
@@ -91,36 +94,57 @@ class ItemDetailViewModel : ViewModel(), KoinComponent {
                     val similarDeferred = async { optional("similar") { repository.getSimilar(itemId) } }
                     Triple(detailDeferred.await(), peopleDeferred.await(), similarDeferred.await())
                 }
-                if (detail.type == BaseItemKind.SERIES) {
-                    val seasons = repository.getSeasons(itemId)
-                    // 默认落在第一个正片季。服务端会把"特别篇"（index 0）排在最前，
-                    // 直接取 firstOrNull 会让大多数剧集一打开就是 SP。
-                    val selected = seasons.firstOrNull { (it.indexNumber ?: 0) > 0 } ?: seasons.firstOrNull()
-                    val episodes = selected?.let { repository.getEpisodes(itemId, it.id) }.orEmpty()
-                    _state.value = DetailUiState.Content(
-                        DetailContent(
-                            detail = detail,
-                            seasons = seasons,
-                            selectedSeasonId = selected?.id,
-                            episodes = episodes,
-                            episodesLoading = false,
-                            people = people,
-                            similar = similar,
-                        ),
-                    )
-                } else {
-                    _state.value = DetailUiState.Content(
-                        DetailContent(
-                            detail = detail,
-                            seasons = emptyList(),
-                            selectedSeasonId = null,
-                            episodes = emptyList(),
-                            episodesLoading = false,
-                            children = loadChildren(detail),
-                            people = people,
-                            similar = similar,
-                        ),
-                    )
+                when (detail.type) {
+                    BaseItemKind.SERIES -> {
+                        val seasons = repository.getSeasons(itemId)
+                        // 默认落在第一个正片季。服务端会把"特别篇"（index 0）排在最前，
+                        // 直接取 firstOrNull 会让大多数剧集一打开就是 SP。
+                        val selected = seasons.firstOrNull { (it.indexNumber ?: 0) > 0 } ?: seasons.firstOrNull()
+                        val episodes = selected?.let { repository.getEpisodes(itemId, it.id) }.orEmpty()
+                        _state.value = DetailUiState.Content(
+                            DetailContent(
+                                detail = detail,
+                                seasons = seasons,
+                                selectedSeasonId = selected?.id,
+                                episodes = episodes,
+                                episodesLoading = false,
+                                people = people,
+                                similar = similar,
+                            ),
+                        )
+                    }
+
+                    // 「最近添加」会把新入库的「第 N 季」直接摆到首页，点进来就是季详情。
+                    // 季没有季选择器，但必须把它下面的单集拉出来 —— 否则页面只剩一张海报，
+                    // 播放按钮也没有队列可建，表现就是点了没反应。
+                    BaseItemKind.SEASON -> {
+                        _state.value = DetailUiState.Content(
+                            DetailContent(
+                                detail = detail,
+                                seasons = emptyList(),
+                                selectedSeasonId = detail.id,
+                                episodes = repository.getSeasonEpisodes(detail.id),
+                                episodesLoading = false,
+                                people = people,
+                                similar = similar,
+                            ),
+                        )
+                    }
+
+                    else -> {
+                        _state.value = DetailUiState.Content(
+                            DetailContent(
+                                detail = detail,
+                                seasons = emptyList(),
+                                selectedSeasonId = null,
+                                episodes = emptyList(),
+                                episodesLoading = false,
+                                children = loadChildren(detail),
+                                people = people,
+                                similar = similar,
+                            ),
+                        )
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -155,15 +179,18 @@ class ItemDetailViewModel : ViewModel(), KoinComponent {
                 // 期间又进了别的条目：结果已经过期。
                 if (loadedItemId != itemId) return@launch
                 val latest = currentContent() ?: return@launch
-                val episodes = if (detail.type == BaseItemKind.SERIES) {
-                    val seasonId = latest.selectedSeasonId
-                    if (seasonId != null) {
-                        repository.getEpisodes(itemId, seasonId)
-                    } else {
-                        latest.episodes
+                val episodes = when (detail.type) {
+                    BaseItemKind.SERIES -> {
+                        val seasonId = latest.selectedSeasonId
+                        if (seasonId != null) {
+                            repository.getEpisodes(itemId, seasonId)
+                        } else {
+                            latest.episodes
+                        }
                     }
-                } else {
-                    latest.episodes
+
+                    BaseItemKind.SEASON -> repository.getSeasonEpisodes(itemId)
+                    else -> latest.episodes
                 }
                 // 合集的内容也可能变（往里加/减了片），一起重拉：队列是从这份列表建的。
                 val children = if (detail.type == BaseItemKind.BOX_SET) {
@@ -308,13 +335,18 @@ class ItemDetailViewModel : ViewModel(), KoinComponent {
             emitPlay(queue.map { it.id }, index, if (fromBeginning) 0L else target.resumeTicks)
             return
         }
-        // 剧集/季/合集本身没有可播放的流，没有内容列表时不能把它们的 id 丢给播放器。
+        // 剧集/季/合集本身没有可播放的流，没有内容列表时不能把它们的 id 丢给播放器；
+        // 但也不能一声不吭 —— 至少告诉用户"这里确实没有可播的集"。
         when (content.detail.type) {
             BaseItemKind.SERIES,
             BaseItemKind.SEASON,
             BaseItemKind.BOX_SET,
             BaseItemKind.PLAYLIST,
-            -> return
+            -> {
+                _events.trySend(DetailEvent.NothingToPlay)
+                return
+            }
+
             else -> Unit
         }
         emitPlay(
