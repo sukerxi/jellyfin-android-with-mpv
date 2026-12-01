@@ -80,6 +80,8 @@ class SettingsHarnessActivity : ComponentActivity() {
                     onBack = {},
                     onOpenMpvConfigEditor = {},
                     onOpenHomeSections = {},
+                    webInterfaceActive = false,
+                    onLeaveWebInterface = {},
                 )
             }
         }

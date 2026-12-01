@@ -50,16 +50,21 @@ class SearchViewModel : ViewModel(), KoinComponent {
                 // 手打一个词会有十几次输入，每敲一个字母就发一次请求既浪费又会让
                 // 结果闪烁；等 300ms 没有新输入再发。
                 delay(DEBOUNCE_MS)
-                _state.value = SearchUiState.Loading
-                try {
-                    _state.value = SearchUiState.Results(repository.search(term))
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Timber.e(e, "Search failed for %s", term)
-                    _state.value = SearchUiState.Error
-                }
+                performSearch(term)
             }
+        }
+    }
+
+    /** 输入与重试共用同一段请求/错误处理，避免两条路径的失败行为慢慢分叉。 */
+    private suspend fun performSearch(term: String) {
+        _state.value = SearchUiState.Loading
+        try {
+            _state.value = SearchUiState.Results(repository.search(term))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Timber.e(e, "Search failed for %s", term)
+            _state.value = SearchUiState.Error
         }
     }
 
@@ -72,17 +77,7 @@ class SearchViewModel : ViewModel(), KoinComponent {
         // 会让输入框闪一下，所以这里直接改状态并复用当前查询。
         val term = _query.value.trim()
         if (term.length < MIN_QUERY_LENGTH) return
-        viewModelScope.launch {
-            _state.value = SearchUiState.Loading
-            try {
-                _state.value = SearchUiState.Results(repository.search(term))
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Timber.e(e, "Search retry failed for %s", term)
-                _state.value = SearchUiState.Error
-            }
-        }
+        viewModelScope.launch { performSearch(term) }
     }
 
     private companion object {

@@ -1,16 +1,11 @@
 package org.jellyfin.mobile.ui.screens.search
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -36,12 +31,13 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import org.jellyfin.mobile.R
-import org.jellyfin.mobile.data.item.ArtworkShape
 import org.jellyfin.mobile.ui.components.BrowseEmpty
 import org.jellyfin.mobile.ui.components.BrowseError
 import org.jellyfin.mobile.ui.components.BrowseLoading
-import org.jellyfin.mobile.ui.components.MediaCard
+import org.jellyfin.mobile.ui.components.MediaGrid
 import java.util.UUID
 
 /**
@@ -58,6 +54,7 @@ import java.util.UUID
 @Composable
 fun SearchScreen(
     onItemClick: (UUID) -> Unit,
+    reselectEvents: Flow<Unit> = emptyFlow(),
     viewModel: SearchViewModel = viewModel(),
 ) {
     val query by viewModel.query.collectAsStateWithLifecycle()
@@ -68,6 +65,13 @@ fun SearchScreen(
     LaunchedEffect(Unit) {
         focusRequester.requestFocus()
         keyboard?.show()
+    }
+    // 底栏重按搜索：重新聚焦输入框并拉起键盘，而不是什么都不发生。
+    LaunchedEffect(reselectEvents) {
+        reselectEvents.collect {
+            focusRequester.requestFocus()
+            keyboard?.show()
+        }
     }
 
     Scaffold { innerPadding ->
@@ -119,25 +123,19 @@ fun SearchScreen(
                     if (current.items.isEmpty()) {
                         BrowseEmpty(message = stringResource(R.string.browse_search_empty, query.trim()))
                     } else {
-                        LazyVerticalGrid(
-                            columns = GridCells.Adaptive(minSize = 92.dp),
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            items(items = current.items, key = { it.id }) { item ->
-                                BoxWithConstraints {
-                                    MediaCard(
-                                        item = item,
-                                        onClick = { onItemClick(item.id) },
-                                        width = maxWidth,
-                                        fillWidth = true,
-                                        shape = ArtworkShape.POSTER,
-                                    )
-                                }
-                            }
-                        }
+                        // 与媒体库/收藏共用同一个网格：列宽、卡片尺寸、空态逻辑只维护一份。
+                        // 搜出来的是全量结果，没有下一页，endReached 恒为 true。
+                        MediaGrid(
+                            items = current.items,
+                            loadingMore = false,
+                            endReached = true,
+                            onItemClick = { onItemClick(it.id) },
+                            onLoadMore = {},
+                            // 换关键词后回到顶部：沿用上一个词的滚动偏移会落在一片空白里。
+                            resetKey = query,
+                            // 输入法弹出时让结果的底部让出键盘高度，最后一行不再被挡住。
+                            modifier = Modifier.imePadding(),
+                        )
                     }
                 }
             }

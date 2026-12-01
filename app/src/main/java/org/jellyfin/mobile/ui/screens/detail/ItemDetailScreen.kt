@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -212,7 +213,7 @@ private fun DetailBody(
             item(key = "episodes_title") {
                 SectionTitle(text = stringResource(R.string.browse_episodes))
             }
-            items(items = content.episodes, key = { it.id }) { episode ->
+            items(items = content.episodes, key = { it.id }, contentType = { "episode" }) { episode ->
                 EpisodeRow(episode = episode, onClick = { onPlay(episode) })
             }
             if (content.episodes.isEmpty() && !content.episodesLoading) {
@@ -296,7 +297,7 @@ private fun CastRow(people: List<PersonCard>) {
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            items(items = people, key = { it.id }) { person ->
+            items(items = people, key = { it.id }, contentType = { "person" }) { person ->
                 CastCard(person)
             }
         }
@@ -550,7 +551,7 @@ private fun EpisodeRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.Top,
     ) {

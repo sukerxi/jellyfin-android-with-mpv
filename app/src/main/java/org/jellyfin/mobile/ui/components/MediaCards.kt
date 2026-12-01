@@ -34,6 +34,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -89,7 +92,7 @@ fun MediaCard(
         modifier = modifier
             .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier.width(width))
             .clip(CardCorner)
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
             .padding(bottom = 6.dp),
     ) {
         Box(
@@ -192,7 +195,7 @@ fun LibraryCard(
         modifier = modifier
             .width(width)
             .clip(CardCorner)
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
             .padding(bottom = 6.dp),
     ) {
         Box(
@@ -248,15 +251,19 @@ fun SectionTitle(
         Text(
             text = text,
             style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.weight(1f),
+            // 读屏可以按标题在长首页里逐段跳转，和设置页的分类标题一致。
+            modifier = Modifier
+                .weight(1f)
+                .semantics { heading() },
         )
         // 只有横向列表需要"全部"：一屏只能露 3~4 张，装不下就得有出口。
         // 没有这个回调时不留空白，标题照常左对齐。
         if (onMoreClick != null) {
+            // 不写死高度：TextButton 自带 48dp 的最小触摸区，固定 32dp 会让"全部"
+            // 比旁边的标题还难点中。
             TextButton(
                 onClick = onMoreClick,
                 contentPadding = PaddingValues(horizontal = 8.dp),
-                modifier = Modifier.height(32.dp),
             ) {
                 Text(text = stringResource(R.string.browse_see_all))
             }

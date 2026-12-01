@@ -33,6 +33,10 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
 import org.jellyfin.mobile.MainViewModel
 import org.jellyfin.mobile.R
 import org.jellyfin.mobile.ServerState
@@ -166,6 +170,12 @@ fun JellyfinNavHost(
     // 播放中 webapp 仍要上报进度，也不能吃 document.visibilityState=hidden 的节流。
     val webVisible = currentRoute == Routes.WEB
 
+    // 设置页可以从网页的「客户端设置」打开，这时网页就压在设置页下面 —— 对用户而言
+    // "现在用的是网页界面"。设置里的原生浏览开关要按这个显示，否则会出现开关说启用
+    // 新版、眼前却是网页的割裂状态。
+    val webInterfaceActive = currentRoute == Routes.SETTINGS &&
+        navController.previousBackStackEntry?.destination?.route == Routes.WEB
+
     // 原生浏览下网页默认不挂载（省掉一整个 Chromium 渲染进程）。只有真的导航到 web
     // 路由 —— 也就是用户点了设置里的"打开网页界面" —— 才把它挂起来。挂上之后不卸载：
     // 来回切页面时重建 WebView 会从白屏重新加载整套 webapp。
@@ -288,6 +298,22 @@ fun JellyfinNavHost(
         }
     }
 
+    // 一级页重按：页面已经在前台，导航栈不会再动，改用一条事件通知页面回到顶部
+    // （搜索页则是重新聚焦输入框）。容量 1 且丢弃最旧：连点只保留最后一次，
+    // 没必要排队放一串无意义的滚动动画。
+    val tabReselects = remember {
+        MutableSharedFlow<MainTab>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    }
+    val homeReselects = remember(tabReselects) {
+        tabReselects.filter { it == MainTab.HOME }.map { Unit }
+    }
+    val searchReselects = remember(tabReselects) {
+        tabReselects.filter { it == MainTab.SEARCH }.map { Unit }
+    }
+    val profileReselects = remember(tabReselects) {
+        tabReselects.filter { it == MainTab.PROFILE }.map { Unit }
+    }
+
     // 切一级页：先退回首页，再压入目标页。返回栈里一级页因此永远只有一层 ——
     // 否则「首页 → 搜索 → 我的 → 搜索」会堆出一串同级页面，返回键要按好几次
     // 才退得出去。
@@ -297,6 +323,8 @@ fun JellyfinNavHost(
             if (tab.route != Routes.HOME) {
                 navController.navigate(tab.route) { launchSingleTop = true }
             }
+        } else {
+            tabReselects.tryEmit(tab)
         }
     }
 
@@ -379,6 +407,7 @@ fun JellyfinNavHost(
                         onItemClick = { itemId -> navController.navigate(Routes.itemDetail(itemId)) },
                         onLibraryClick = { library -> navController.navigate(Routes.library(library)) },
                         onOpenMore = { kind, title -> navController.navigate(Routes.more(kind, title)) },
+                        reselectEvents = homeReselects,
                     )
                 }
                 composable(
@@ -404,6 +433,7 @@ fun JellyfinNavHost(
                 composable(Routes.SEARCH) {
                     SearchScreen(
                         onItemClick = { itemId -> navController.navigate(Routes.itemDetail(itemId)) },
+                        reselectEvents = searchReselects,
                     )
                 }
                 composable(Routes.PROFILE) {
@@ -416,6 +446,7 @@ fun JellyfinNavHost(
                         // 兼容模式：挂载 WebView 并把栈顶切到 web 空壳目的地。
                         onOpenWebInterface = { navController.navigate(Routes.WEB) },
                         onSignOut = mainViewModel::logout,
+                        reselectEvents = profileReselects,
                     )
                 }
                 // 收藏不挂在 more 路由下：它没有"入口行标题"可沿用，标题是固定的。
@@ -521,6 +552,14 @@ fun JellyfinNavHost(
                         onBack = { navController.popBackStack() },
                         onOpenMpvConfigEditor = { navController.navigate(Routes.MPV_CONFIG_EDITOR) },
                         onOpenHomeSections = { navController.navigate(Routes.HOME_SECTIONS) },
+                        webInterfaceActive = webInterfaceActive,
+                        onLeaveWebInterface = {
+                            // 与 NavigationEvent.CloseWeb 一致：兼容模式是一次临时进入，
+                            // 离开时就卸载 WebView，不继续养一个 Chromium 进程。
+                            webMounted = false
+                            webViewState.connected = false
+                            navController.popBackStack(Routes.WEB, inclusive = true)
+                        },
                     )
                 }
                 composable(Routes.HOME_SECTIONS) {

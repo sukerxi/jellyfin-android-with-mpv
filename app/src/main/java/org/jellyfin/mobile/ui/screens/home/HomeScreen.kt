@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -13,6 +14,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -20,6 +22,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import org.jellyfin.mobile.R
 import org.jellyfin.mobile.data.item.ArtworkShape
 import org.jellyfin.mobile.data.item.LibraryView
@@ -45,11 +49,22 @@ fun HomeScreen(
     onItemClick: (UUID) -> Unit,
     onLibraryClick: (LibraryView) -> Unit,
     onOpenMore: (ItemListKind, String) -> Unit,
+    reselectEvents: Flow<Unit> = emptyFlow(),
     viewModel: HomeViewModel = viewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
     val layout by viewModel.layout.collectAsStateWithLifecycle()
+    val listState = rememberLazyListState()
+
+    // 底栏重按首页：回到顶部。已在顶部时不做动画，避免一次没有位移的"闪动"。
+    LaunchedEffect(reselectEvents, listState) {
+        reselectEvents.collect {
+            if (listState.firstVisibleItemIndex != 0 || listState.firstVisibleItemScrollOffset != 0) {
+                listState.animateScrollToItem(0)
+            }
+        }
+    }
 
     // 下拉刷新失败不清空页面，只提示一次：内容还在，下次下拉会再试。
     val snackbarController: SnackbarController = koinInject()
@@ -88,9 +103,14 @@ fun HomeScreen(
             is HomeUiState.Content -> {
                 // 先按设置摘掉被隐藏的库，再判断分区有没有内容：否则「我的媒体」
                 // 会把一个已经被用户关掉的库算作"有内容"，留一个人去楼空的分区。
-                val content = current.content.withVisibleLibraries(layout)
+                // 两段派生数据都只跟内容与布局有关，下拉刷新指示器变化时不必重算。
+                val content = remember(current.content, layout) {
+                    current.content.withVisibleLibraries(layout)
+                }
                 // 分区顺序与显隐来自设置页；这里只负责把"有内容且可见"的分区按顺序画出来。
-                val sections = content.sectionsWithContent(layout)
+                val sections = remember(content, layout) {
+                    content.sectionsWithContent(layout)
+                }
                 if (sections.isEmpty()) {
                     BrowseEmpty(modifier = contentModifier)
                 } else {
@@ -101,6 +121,7 @@ fun HomeScreen(
                     ) {
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
+                            state = listState,
                             contentPadding = PaddingValues(bottom = 24.dp),
                         ) {
                             sections.forEach { section ->

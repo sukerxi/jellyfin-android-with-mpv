@@ -23,7 +23,9 @@ fun MainBottomBar(
             val selected = tab == currentTab
             NavigationBarItem(
                 selected = selected,
-                onClick = { if (!selected) onSelect(tab) },
+                // 已选中的 tab 也要回调：一级页据此回到顶部/重新聚焦，
+                // 这是底栏最常见的一个"重按"手势。
+                onClick = { onSelect(tab) },
                 icon = {
                     Icon(
                         imageVector = if (selected) tab.selectedIcon else tab.icon,

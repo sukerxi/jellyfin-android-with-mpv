@@ -11,8 +11,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
 import androidx.compose.material.icons.outlined.Download
@@ -29,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,11 +43,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import org.jellyfin.mobile.R
 import org.jellyfin.mobile.ui.image.rememberJellyfinUserImage
 
@@ -65,10 +71,21 @@ fun ProfileScreen(
     onOpenSettings: () -> Unit,
     onOpenWebInterface: () -> Unit,
     onSignOut: () -> Unit,
+    reselectEvents: Flow<Unit> = emptyFlow(),
     viewModel: ProfileViewModel = viewModel(),
 ) {
     val user by viewModel.user.collectAsStateWithLifecycle()
     var confirmSignOut by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+
+    // 底栏重按「我的」：回到顶部，与首页一致。
+    LaunchedEffect(reselectEvents, listState) {
+        reselectEvents.collect {
+            if (listState.firstVisibleItemIndex != 0 || listState.firstVisibleItemScrollOffset != 0) {
+                listState.animateScrollToItem(0)
+            }
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -79,6 +96,7 @@ fun ProfileScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
+            state = listState,
         ) {
             item(key = "header") {
                 ProfileHeader(
@@ -130,6 +148,8 @@ fun ProfileScreen(
                         icon = Icons.AutoMirrored.Outlined.Logout,
                         title = stringResource(R.string.profile_sign_out),
                         tint = MaterialTheme.colorScheme.error,
+                        // 登出是动作不是入口，不给"进去看看"的箭头。
+                        showChevron = false,
                         onClick = { confirmSignOut = true },
                     )
                 }
@@ -229,11 +249,12 @@ private fun ProfileEntry(
     onClick: () -> Unit,
     summary: String? = null,
     tint: Color = MaterialTheme.colorScheme.onSurface,
+    showChevron: Boolean = true,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 20.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -257,6 +278,14 @@ private fun ProfileEntry(
                     modifier = Modifier.padding(top = 2.dp),
                 )
             }
+        }
+        // 与设置页一致：带箭头的行表示"点进去还有一层"，纯动作行不给箭头。
+        if (showChevron) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

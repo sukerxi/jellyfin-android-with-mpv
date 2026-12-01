@@ -1,9 +1,11 @@
 package org.jellyfin.mobile.ui.screens.library
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -97,6 +99,16 @@ fun LibraryBrowseScreen(
         if (filterSheetOpen) viewModel.loadFilterOptions()
     }
 
+    // 退出搜索：结果还原成筛选后的完整列表，而不是留在搜索词上。
+    val closeSearch = {
+        searchActive = false
+        searchText = ""
+        viewModel.setQuery("")
+    }
+    // 搜索态下系统返回先退出搜索。否则按返回会直接把整个媒体库弹掉，
+    // 用户还要重新进来才能继续看刚才的库。
+    BackHandler(enabled = searchActive, onBack = closeSearch)
+
     Scaffold(
         topBar = {
             if (searchActive) {
@@ -106,12 +118,7 @@ fun LibraryBrowseScreen(
                         searchText = it
                         viewModel.setQuery(it)
                     },
-                    onClose = {
-                        searchActive = false
-                        searchText = ""
-                        // 关掉搜索就把结果还原成筛选后的完整列表，而不是留在搜索词上。
-                        viewModel.setQuery("")
-                    },
+                    onClose = closeSearch,
                 )
             } else {
                 TopAppBar(
@@ -202,7 +209,8 @@ fun LibraryBrowseScreen(
                         endReached = content.endReached,
                         onItemClick = onItemClick,
                         onLoadMore = viewModel::loadMore,
-                        modifier = modifier,
+                        // 搜索时输入法占据屏幕下半截，网格底部要跟着抬起来。
+                        modifier = modifier.imePadding(),
                         resetKey = filters,
                     )
                 }
