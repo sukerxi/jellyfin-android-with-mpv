@@ -245,12 +245,19 @@ fun JellyfinNavHost(
                     else -> null
                 }
                 if (target != null && route != target) {
-                    navController.navigate(target) {
-                        // 登录页要留在选服页之上：从登录返回应该回到服务器列表，
-                        // 而不是退出应用。
-                        if (target == Routes.LOGIN) {
-                            popUpTo(Routes.CONNECT) { inclusive = false }
-                        } else {
+                    if (target == Routes.LOGIN) {
+                        // 登录页必须压在选服页之上：登录页的返回箭头就是"换服务器或手动输入地址"。
+                        // 登出可能发生在任意一层页面，而登录成功时 CONNECT 已经被 inclusive 弹掉；
+                        // popUpTo 找不到目标时不会弹任何东西，登录页就会直接压在「我的」这类页面上，
+                        // 返回箭头落到业务页，用户再也回不到选服页。
+                        // popUpTo 根图可以可靠清空整栈（根图条目始终在返回栈最底下），
+                        // 再把 [选服页 → 登录页] 重新压成登录流程。
+                        navController.navigate(Routes.CONNECT) {
+                            popUpTo(navController.graph.id) { inclusive = true }
+                        }
+                        navController.navigate(Routes.LOGIN)
+                    } else {
+                        navController.navigate(target) {
                             popUpTo(navController.graph.findStartDestination().id) {
                                 inclusive = true
                             }
