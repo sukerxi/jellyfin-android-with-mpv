@@ -166,7 +166,15 @@ class MpvPlayer(
         settleChecks = END_OF_FILE_SETTLE_CHECKS,
         positionMs = ::currentPositionMs,
         durationMs = { durationMs },
-        onEndOfFile = { finishPlayback("clock stopped at the end") },
+        onEndOfFile = {
+            finishPlayback("clock stopped at the end")
+            // 看门狗不是 mpv 事件，走不到 [eventListener] 末尾那次收尾：状态变了必须自己
+            // 发布出去。漏掉这两行的后果是 ENDED 只存在于这个字段里 —— 播放页继续以为
+            // 在播（画面冻在最后一帧），既不会自动下一集，也不会退出播放页，
+            // 正是「剧集卡在一集不动」的成因（见 [reportPlaybackStall] 的同类处理）。
+            updatePlaybackWatchdogs()
+            invalidateState()
+        },
     )
 
     /**
