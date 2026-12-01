@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -52,6 +53,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -162,99 +164,119 @@ private fun DetailBody(
     onItemClick: (UUID) -> Unit,
 ) {
     val detail = content.detail
-    LazyColumn(
+    // 只有背景大图的条目才画大图。自建库（测试片、家庭视频、侧载的资源）往往只有海报，
+    // 这时原来的 16:9 占位块会变成一整屏灰黑 —— 横屏手机屏幕本身就是 16:9，占位块高度
+    // 正好等于视口高度，标题和播放按钮全被推到折叠线以下，页面看上去就是"空白"。
+    // 没有大图时改用「海报 + 文字」的紧凑头部：一进页面就能看到这是什么、能不能播。
+    val hasBackdrop = detail.backdropTag != null
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .navigationBarsPadding(),
-        contentPadding = PaddingValues(bottom = 32.dp),
     ) {
-        item(key = "backdrop") {
-            Backdrop(detail)
-        }
-        item(key = "summary") {
-            Summary(
-                detail = detail,
-                // 剧集（series）的续播在单集上、合集的续播在子项上：任一条有进度就算
-                // "有进度"，主按钮据此显示"继续播放"。
-                hasResume = content.episodes.any { it.resumeTicks > 0L } ||
-                    content.children.any { it.resumeTicks > 0L } ||
-                    detail.resumeTicks > 0L,
-                collectionCount = content.children.size,
-                onPlay = { onPlay(null) },
-                onPlayFromStart = onPlayFromStart,
-                onToggleFavorite = onToggleFavorite,
-                onTogglePlayed = onTogglePlayed,
-            )
-        }
-        // 演职人员紧跟简介：网页版也是这个位置，看完"这是什么"自然会想知道"谁演的"。
-        // 没有数据（家庭视频、老片）时整段不出现，不留一个空标题。
-        if (content.people.isNotEmpty()) {
-            item(key = "cast") {
-                CastRow(people = content.people)
+        // 大图再高也不给超过视口的一半：竖屏 16:9 通栏图约 202dp（屏高 640dp），碰不到这条线；
+        // 横屏 16:9 通栏图正好等于屏高（360dp），必须拦下来，否则首屏全是图。
+        val backdropHeight = minOf(maxWidth * 9f / 16f, maxHeight * BACKDROP_MAX_HEIGHT_FRACTION)
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = 32.dp),
+        ) {
+            if (hasBackdrop) {
+                item(key = "backdrop") {
+                    Backdrop(detail = detail, height = backdropHeight)
+                }
             }
-        }
-        if (content.children.isNotEmpty()) {
-            item(key = "collection") {
-                CollectionSection(items = content.children, onItemClick = onPlay)
-            }
-        }
-        if (content.seasons.isNotEmpty()) {
-            item(key = "seasons") {
-                SeasonRow(
-                    seasons = content.seasons,
-                    selectedSeasonId = content.selectedSeasonId,
-                    onSeasonSelected = onSeasonSelected,
+            item(key = "summary") {
+                Summary(
+                    detail = detail,
+                    // 剧集（series）的续播在单集上、合集的续播在子项上：任一条有进度就算
+                    // "有进度"，主按钮据此显示"继续播放"。
+                    hasResume = content.episodes.any { it.resumeTicks > 0L } ||
+                        content.children.any { it.resumeTicks > 0L } ||
+                        detail.resumeTicks > 0L,
+                    collectionCount = content.children.size,
+                    showPoster = !hasBackdrop,
+                    onPlay = { onPlay(null) },
+                    onPlayFromStart = onPlayFromStart,
+                    onToggleFavorite = onToggleFavorite,
+                    onTogglePlayed = onTogglePlayed,
                 )
             }
-        }
-        // 季详情没有季选择器，但同样要把集列表画出来：从「最近添加」的「第 N 季」
-        // 卡片直接进来时，这里就是用户唯一能看到这一季有哪些集的地方。
-        if (content.seasons.isNotEmpty() || content.episodes.isNotEmpty()) {
-            item(key = "episodes_title") {
-                SectionTitle(text = stringResource(R.string.browse_episodes))
+            // 演职人员紧跟简介：网页版也是这个位置，看完"这是什么"自然会想知道"谁演的"。
+            // 没有数据（家庭视频、老片）时整段不出现，不留一个空标题。
+            if (content.people.isNotEmpty()) {
+                item(key = "cast") {
+                    CastRow(people = content.people)
+                }
             }
-            items(items = content.episodes, key = { it.id }, contentType = { "episode" }) { episode ->
-                EpisodeRow(episode = episode, onClick = { onPlay(episode) })
+            if (content.children.isNotEmpty()) {
+                item(key = "collection") {
+                    CollectionSection(items = content.children, onItemClick = onPlay)
+                }
             }
-            if (content.episodes.isEmpty() && !content.episodesLoading) {
-                item(key = "no_episodes") {
-                    Text(
-                        text = stringResource(R.string.browse_no_episodes),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            if (content.seasons.isNotEmpty()) {
+                item(key = "seasons") {
+                    SeasonRow(
+                        seasons = content.seasons,
+                        selectedSeasonId = content.selectedSeasonId,
+                        onSeasonSelected = onSeasonSelected,
                     )
                 }
             }
-        }
-        // 相似推荐放最后：它是"看完了，接下来看什么"，天然属于页面尾部。
-        if (content.similar.isNotEmpty()) {
-            item(key = "similar") {
-                MediaRow(
-                    title = stringResource(R.string.browse_similar),
-                    items = content.similar,
-                    onItemClick = { onItemClick(it.id) },
-                )
+            // 季详情没有季选择器，但同样要把集列表画出来：从「最近添加」的「第 N 季」
+            // 卡片直接进来时，这里就是用户唯一能看到这一季有哪些集的地方。
+            if (content.seasons.isNotEmpty() || content.episodes.isNotEmpty()) {
+                item(key = "episodes_title") {
+                    SectionTitle(text = stringResource(R.string.browse_episodes))
+                }
+                items(items = content.episodes, key = { it.id }, contentType = { "episode" }) { episode ->
+                    EpisodeRow(episode = episode, onClick = { onPlay(episode) })
+                }
+                if (content.episodes.isEmpty() && !content.episodesLoading) {
+                    item(key = "no_episodes") {
+                        Text(
+                            text = stringResource(R.string.browse_no_episodes),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        )
+                    }
+                }
+            }
+            // 相似推荐放最后：它是"看完了，接下来看什么"，天然属于页面尾部。
+            if (content.similar.isNotEmpty()) {
+                item(key = "similar") {
+                    MediaRow(
+                        title = stringResource(R.string.browse_similar),
+                        items = content.similar,
+                        onItemClick = { onItemClick(it.id) },
+                    )
+                }
             }
         }
     }
 }
 
+/**
+ * 顶部背景大图。
+ *
+ * 高度由调用方按视口算好传进来（见 [DetailBody]），不用 `aspectRatio`：横屏手机屏幕
+ * 本身就是 16:9，通栏 16:9 的图会正好吃掉整屏，把下面的标题和按钮全部推到折叠线以下。
+ */
 @Composable
-private fun Backdrop(detail: ItemDetail) {
+private fun Backdrop(detail: ItemDetail, height: Dp) {
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
-            .aspectRatio(16f / 9f)
+            .height(height)
             .background(MaterialTheme.colorScheme.surfaceVariant),
     ) {
-        val imageHeight = maxWidth * 9f / 16f
         val request = rememberJellyfinImage(
             itemId = detail.backdropItemId,
             imageType = ImageType.BACKDROP,
             tag = detail.backdropTag,
             width = maxWidth,
-            height = imageHeight,
+            height = height,
             // 整页只有这一张图，淡入让它和背景色之间不出现硬切；列表里的缩略图不做。
             crossfadeMillis = 150,
         )
@@ -280,8 +302,72 @@ private fun Backdrop(detail: ItemDetail) {
     }
 }
 
+/**
+ * 没有背景大图时的头部海报。
+ *
+ * 比例跟着条目类型走：电影/剧集/合集的主图是 2:3 海报，单集、视频、音乐视频的主图是
+ * 16:9 的截帧 —— 按固定比例裁，前者会被裁掉片名，后者会左右留一堆空。
+ * 连主图都没有（侧载的原始文件）就退回首字占位，和演职人员头像一致。
+ */
+@Composable
+private fun DetailPoster(detail: ItemDetail) {
+    val wide = detail.type.let { it != null && it in WidePrimaryImageTypes }
+    val aspect = if (wide) 16f / 9f else POSTER_ASPECT
+    val posterHeight = PosterThumbWidth / aspect
+    Box(
+        modifier = Modifier
+            .width(PosterThumbWidth)
+            .height(posterHeight)
+            .clip(RoundedCornerShape(10.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant),
+        contentAlignment = Alignment.Center,
+    ) {
+        val request = rememberJellyfinImage(
+            itemId = detail.primaryImageItemId,
+            imageType = ImageType.PRIMARY,
+            tag = detail.primaryImageTag,
+            width = PosterThumbWidth,
+            height = posterHeight,
+        )
+        if (request != null) {
+            AsyncImage(
+                model = request,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Text(
+                text = detail.name.take(1),
+                style = MaterialTheme.typography.headlineSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
 private val CastAvatarSize = 64.dp
 private val CastCardWidth = 76.dp
+
+/** 头部海报宽度。2:3 时高度 144dp，和两行标题 + meta 差不多齐平。 */
+private val PosterThumbWidth = 96.dp
+private const val POSTER_ASPECT = 2f / 3f
+
+/** 大图最高占视口的比例：再多就把首屏内容挤没了。 */
+private const val BACKDROP_MAX_HEIGHT_FRACTION = 0.42f
+
+/** 播放按钮那一行的最大宽度：横屏下不再横贯全屏。 */
+private val ACTION_ROW_MAX_WIDTH = 420.dp
+
+/** 主图是 16:9 截帧的条目类型；其余按 2:3 海报处理。 */
+private val WidePrimaryImageTypes = setOf(
+    BaseItemKind.EPISODE,
+    BaseItemKind.VIDEO,
+    BaseItemKind.MUSIC_VIDEO,
+    BaseItemKind.TRAILER,
+    BaseItemKind.RECORDING,
+    BaseItemKind.PROGRAM,
+)
 
 /**
  * 演职人员。
@@ -367,16 +453,20 @@ private fun Summary(
     detail: ItemDetail,
     hasResume: Boolean,
     collectionCount: Int,
+    /** 没有背景大图时改用「海报 + 文字」的头部，见 [DetailBody]。 */
+    showPoster: Boolean,
     onPlay: () -> Unit,
     onPlayFromStart: () -> Unit,
     onToggleFavorite: () -> Unit,
     onTogglePlayed: () -> Unit,
 ) {
-    Column(modifier = Modifier.padding(horizontal = 16.dp)) {
-        Text(
-            text = detail.name,
-            style = MaterialTheme.typography.headlineSmall,
-        )
+    Column(
+        modifier = Modifier
+            // 没有大图时这一段就是页面最顶部的内容，得自己让开状态栏和左上角的返回键 ——
+            // 返回键是浮在内容上的，不占布局位置。
+            .then(if (showPoster) Modifier.statusBarsPadding().padding(top = 56.dp) else Modifier)
+            .padding(horizontal = 16.dp),
+    ) {
         // 先取好文案再拼 meta：buildList 的 lambda 不是 @Composable，里面不能调
         // stringResource。
         val runtimeText = detail.runTimeTicks?.let { formatRuntime(it) }
@@ -399,18 +489,39 @@ private fun Summary(
                 add(detail.genres.take(2).joinToString(" / "))
             }
         }
-        if (meta.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = meta.joinToString(" · "),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+
+        // 文字块与海报垂直居中对齐：只有一行标题（没有年份/类型）时，底对齐会在海报
+        // 右上角留出一大块空白，看起来像"少了半张图"。
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (showPoster) {
+                DetailPoster(detail = detail)
+                Spacer(modifier = Modifier.width(14.dp))
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = detail.name,
+                    style = MaterialTheme.typography.headlineSmall,
+                )
+                if (meta.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = meta.joinToString(" · "),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
         }
 
         Spacer(modifier = Modifier.height(16.dp))
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            // 横屏时整行按钮会被拉到一千多像素宽，"播放"变成一个横贯全屏的色块。
+            // 给一个上限，让它保持"一个按钮"的视觉重量（竖屏本来也没到这条线）。
+            // 顺序不能反：widthIn 必须先于 fillMaxWidth，否则父约束已经是"精确等于可用宽度"，
+            // 再收窄会被 incoming 的下限顶回来，等于没设。
+            modifier = Modifier
+                .widthIn(max = ACTION_ROW_MAX_WIDTH)
+                .fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {

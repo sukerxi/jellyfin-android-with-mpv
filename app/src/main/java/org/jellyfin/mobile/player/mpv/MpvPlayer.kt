@@ -153,6 +153,31 @@ class MpvPlayer(
     /** 上一次喂给看门狗的判定结果，只用于把重复的日志压掉。 */
     private var stallWatchdogActive = false
 
+    /**
+     * 片尾兜底：媒体时钟在片尾停住就按「播完」收尾。
+     *
+     * mpv 的 `eof-reached` 并不总会到达（seek 落在片尾、极短文件、部分容器/HLS 源），而
+     * `keep-open=yes` 又保证文件不会被卸载 —— 只靠那个属性，播放器会永远停在最后一帧上
+     * "继续播放"，进度条不满、播放页也收不到结束信号（见 [EndOfFileWatchdog]）。
+     */
+    private val endOfFileWatchdog = EndOfFileWatchdog(
+        scheduler = HandlerScheduler(mainHandler),
+        checkIntervalMs = END_OF_FILE_CHECK_INTERVAL_MS,
+        settleChecks = END_OF_FILE_SETTLE_CHECKS,
+        positionMs = ::currentPositionMs,
+        durationMs = { durationMs },
+        onEndOfFile = { finishPlayback("clock stopped at the end") },
+    )
+
+    /**
+     * 用户是否明确按了暂停。
+     *
+     * 只看 mpv 的 `pause` 不够：`keep-open` 在片尾会把 mpv 自己置成暂停，那种暂停不是用户
+     * 意图，[endOfFileWatchdog] 不应因此收手。反过来，用户自己按下的暂停必须让它收手，
+     * 否则「在片尾暂停」会被当成播完。
+     */
+    private var userPaused = false
+
     private val eventListener: (MpvEvent) -> Unit = { event ->
         when (event) {
             MpvEvent.StartFile -> {
@@ -187,10 +212,16 @@ class MpvPlayer(
             }
             is MpvEvent.EndFile -> if (!loadingNewFile) handleEndFile(event)
             MpvEvent.PlaybackRestart -> {
-                playbackState = STATE_READY
-                // 画面重新开始（seek 出首帧 / 起播 / 恢复播放）。见 [onPlaybackRestart]。
-                Timber.d("PlaybackRestart: pos=%dms pause=%s", currentPositionMs(), MpvCore.pause)
-                onPlaybackRestart?.invoke()
+                // 结束后 keep-open 仍会偶尔给出 PLAYBACK_RESTART（它就停在最后一帧上"重新开始"）。
+                // 这里若无条件退回 READY，播放页会看到一个「还在播」的播放器：画面冻在片尾、
+                // 进度条不满、既不再收到结束信号也不会退出。ENDED 是终态，只有 seek（见
+                // [handleSeek]）能把它撤回来。
+                if (playbackState != STATE_ENDED) {
+                    playbackState = STATE_READY
+                    // 画面重新开始（seek 出首帧 / 起播 / 恢复播放）。见 [onPlaybackRestart]。
+                    Timber.d("PlaybackRestart: pos=%dms pause=%s", currentPositionMs(), MpvCore.pause)
+                    onPlaybackRestart?.invoke()
+                }
                 // Note: the pending seek target is intentionally NOT cleared here. mpv emits
                 // PLAYBACK_RESTART before time-pos reflects the new position, so clearing it
                 // here made the position briefly fall back to the pre-seek value (the seek bar
@@ -206,8 +237,15 @@ class MpvPlayer(
             // initial fill (cache-pause-initial=yes) and rebuffering during playback. It is
             // the ExoPlayer-equivalent of the load control dropping back to STATE_BUFFERING,
             // and unlike the old FILE_LOADED-based READY it does not flicker.
-            is MpvEvent.Caching ->
-                playbackState = if (event.isCaching) STATE_BUFFERING else STATE_READY
+            is MpvEvent.Caching -> {
+                playbackState = when {
+                    event.isCaching -> STATE_BUFFERING
+                    // 缓存追上来只说明"能播了"，不能把已经结束的播放重新点亮：结束时 mpv
+                    // 自己的收尾同样会给出这个事件，之前它会把 ENDED 悄悄改回 READY。
+                    playbackState == STATE_ENDED -> STATE_ENDED
+                    else -> STATE_READY
+                }
+            }
             is MpvEvent.EofReached -> {
                 // keep-open=yes keeps the file loaded on the last frame: this is the primary
                 // signal for natural playback completion, and seeking away clears it again.
@@ -216,18 +254,10 @@ class MpvPlayer(
                 // ffmpeg 先报 `http: Stream ends prematurely`，再走 end-file）。只看这个标志
                 // 会把"播放中途断网"当成播完 —— 播放页据此直接静默关闭退回详情页，用户
                 // 完全不知道发生了什么。所以还要核对播放位置是否真的到了片尾。
-                playbackState = when {
-                    !event.isEofReached -> if (playbackState == STATE_ENDED) STATE_READY else playbackState
-                    isEndOfFileNearEnd() -> STATE_ENDED
-                    else -> {
-                        pendingError = PlaybackException(
-                            "mpv reported end of file well before the end of the stream (interrupted)",
-                            null,
-                            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
-                        )
-                        STATE_IDLE
-                    }
-                }
+                //
+                // 置假（seek 离开片尾、文件卸载）不在这里改状态：seek 自己会把状态重置，
+                // 卸载前播放已经结束，两者都不需要这个事件来判断。
+                if (event.isEofReached) finishPlayback("eof-reached")
             }
             is MpvEvent.DurationChanged -> {
                 // Duration may only become known (or grow) after loading started.
@@ -248,7 +278,7 @@ class MpvPlayer(
             MpvEvent.HotPropertyChanged -> Unit
         }
         // 几乎所有事件都可能改变 playbackState（缓冲 / 就绪 / 结束），看门狗的计时跟着走。
-        updatePlaybackStallWatchdog()
+        updatePlaybackWatchdogs()
         invalidateState()
     }
 
@@ -329,20 +359,51 @@ class MpvPlayer(
                 playbackState = STATE_IDLE
             }
 
-            // 已播放过：判断「正常播完」还是「中途断流」。不能只看 eof-reached —— 流被截断时
-            // mpv 同样报 EOF（日志 `http: Stream ends prematurely` → `end-file`），只看它会把
-            // 断网当成播完，播放页静默关闭退回详情页。播放位置距结尾还差一大截，一定是被打断。
-            isEndOfFileNearEnd() -> playbackState = if (eofReached) STATE_ENDED else STATE_IDLE
-
-            else -> {
-                pendingError = PlaybackException(
-                    "mpv playback ended before the end of the file (stream interrupted)",
-                    null,
-                    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
-                )
-                playbackState = STATE_IDLE
-            }
+            // 其余情况是「文件自己播到了头」（keep-open 关掉时、或源本身结束）。END_FILE 的
+            // EOF 结论就是 mpv 的最终判定，不再要求 eof-reached 也为真 —— 两者是同一个事实的
+            // 两种报告方式，互相等待只会让「已经播完」悄悄退化成 IDLE：播放页既不退出，
+            // 也不再收到任何信号。是否真的到了片尾由 [finishPlayback] 统一核对。
+            else -> finishPlayback("end-file ${event.reason}")
         }
+    }
+
+    /**
+     * 把当前播放收敛到「已播完」这一个终态。
+     *
+     * 三个入口共用：mpv 的 `eof-reached`、`end-file(EOF)`，以及片尾时钟停住的兜底判定
+     * （[EndOfFileWatchdog]）。合到一处，是因为它们的后果完全一样：状态终态化、位置对齐到
+     * 片尾、让上层收尾（上报停止 / 标记已看 / 关闭播放页）。
+     *
+     * 但不能无条件采信：流被截断时 mpv 同样报 EOF（日志 `http: Stream ends prematurely` →
+     * `end-file`），那时位置距片尾还差一大截，报成播完等于让播放页静默退出。这种按断流报错，
+     * 交给上层的回退链。
+     *
+     * @param signal 触发判定的信号，只进日志 —— 排查「为什么这次没退出」时先看这一行。
+     */
+    private fun finishPlayback(signal: String) {
+        // 已经结束过（迟到的 eof / end-file）或已经报了错：一次播放只收尾一次。
+        if (playbackState == STATE_ENDED || pendingError != null) return
+
+        if (!isEndOfFileNearEnd()) {
+            pendingError = PlaybackException(
+                "mpv reported end of file well before the end of the stream (interrupted)",
+                null,
+                PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+            )
+            playbackState = STATE_IDLE
+            return
+        }
+
+        Timber.d(
+            "mpv playback finished (%s): pos=%dms duration=%dms",
+            signal,
+            MpvCore.timePosMs,
+            durationMs,
+        )
+        pendingSeekTargetMs = null
+        // ENDED 之后位置按片尾上报（见 [currentPositionMs]），时钟不再前进，兜底判定收手。
+        endOfFileWatchdog.update(watching = false)
+        playbackState = STATE_ENDED
     }
 
     /**
@@ -358,7 +419,19 @@ class MpvPlayer(
     }
 
     /**
-     * 把「此刻是否本该在播放」喂给看门狗。
+     * 把「此刻是否该盯着」喂给两个看门狗：断流判定与片尾判定。
+     *
+     * 两者看的是同一份状态，只是结论相反（「卡住了」/「播完了」），所以判定入口放在一起，
+     * 调用点不必各自记住该更新谁。分开的只是判据：断流看门狗要「位置前进得够快」，
+     * 片尾看门狗要「位置贴在片尾且不再前进」（见 [EndOfFileWatchdog]）。
+     */
+    private fun updatePlaybackWatchdogs() {
+        updatePlaybackStallWatchdog()
+        updateEndOfFileWatchdog()
+    }
+
+    /**
+     * 把「此刻是否该盯着」喂给断流看门狗。
      *
      * 几个条件缺一不可，都是为了不误杀本来正常的播放：
      * - [fileLoadedForCurrentItem]：文件还没打开（loadfile 进行中）时位置随时会被清零，不参与判断。
@@ -397,6 +470,26 @@ class MpvPlayer(
             )
         }
         playbackStallWatchdog.update(watching)
+    }
+
+    /**
+     * 把「此刻是否该盯着片尾」喂给 [endOfFileWatchdog]。
+     *
+     * 只在 READY（真正在播）时盯着，其余条件都是为了不在错误的前提下收尾：
+     * - 出过画面：[firstFrameRendered] 之前位置还不代表任何东西。
+     * - 用户没有暂停：在片尾按暂停是「停在最后一帧上看」，不是「播完了」。
+     * - 没有待生效的 seek：seek 途中位置要么停在旧值、要么被 [pendingSeekTargetMs] 顶着，
+     *   看起来都像「不动」，但那不是片尾（见 [handleSeek] 的 restart）。
+     * - 时长已知：没有时长就无从判断是否贴到片尾，交给 mpv 自己的 eof/end-file。
+     */
+    private fun updateEndOfFileWatchdog() {
+        val watching = playbackState == STATE_READY &&
+            fileLoadedForCurrentItem &&
+            firstFrameRendered &&
+            !userPaused &&
+            pendingSeekTargetMs == null &&
+            durationMs > 0
+        endOfFileWatchdog.update(watching)
     }
 
     /**
@@ -651,8 +744,10 @@ class MpvPlayer(
 
     override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
         MpvCore.setProperty("pause", !playWhenReady)
-        // 暂停时撤掉断流计时（用户自己停的），恢复播放时重新开始计时。
-        updatePlaybackStallWatchdog()
+        // 记住这是「用户的」暂停：mpv 在片尾自己按下的暂停不该让片尾判定收手。
+        userPaused = !playWhenReady
+        // 暂停时撤掉两个看门狗的计时（用户自己停的），恢复播放时重新开始计时。
+        updatePlaybackWatchdogs()
         return Futures.immediateFuture(null)
     }
 
@@ -677,9 +772,10 @@ class MpvPlayer(
         // so callers reading currentPosition right after seekTo() (e.g. a quick second
         // press of "previous") don't observe the stale pre-seek position.
         pendingSeekTargetMs = targetMs
-        // seek 期间位置本来就不动（网络源可能要好几秒），停滞计时从新位置重新开始，
-        // 否则一次慢 seek 会被当成断流。
+        // seek 期间位置本来就不动（网络源可能要好几秒），两个看门狗都从新位置重新计时：
+        // 否则一次慢 seek 会被当成断流，或（seek 落在片尾时）被当成已经播完。
         playbackStallWatchdog.restart()
+        endOfFileWatchdog.restart()
 
         val seconds = "%.3f".format(Locale.ROOT, targetMs / 1000.0)
         MpvCore.command(arrayOf("seek", seconds, "absolute+exact"))
@@ -689,7 +785,12 @@ class MpvPlayer(
         // Seeking away from it has to resume playback, matching ExoPlayer's seekTo()
         // behavior after STATE_ENDED.
         if (wasEnded) {
+            // 从片尾往回拖：ENDED 立刻作废 —— 否则位置会一直被钳在时长上（见
+            // [currentPositionMs]），进度条拖不动，兜底的片尾判定也不会重新武装。
+            playbackState = STATE_BUFFERING
+            userPaused = false
             MpvCore.setProperty("pause", false)
+            updatePlaybackWatchdogs()
         }
         return Futures.immediateFuture(null)
     }
@@ -702,8 +803,10 @@ class MpvPlayer(
     override fun handleStop(): ListenableFuture<*> {
         stopRequested = true
         // 主动停止不是断流。END_FILE 要绕一圈才回来，若让计时继续跑，它可能在用户已经离开
-        // 播放页之后抢先报错，把上层又拖进一次回退重播。
+        // 播放页之后抢先报错，把上层又拖进一次回退重播。片尾判定同理：用户自己退出时不该
+        // 再补一次「播完了」。
         playbackStallWatchdog.update(false)
+        endOfFileWatchdog.update(false)
         MpvCore.command(arrayOf("stop"))
         return Futures.immediateFuture(null)
     }
@@ -737,6 +840,8 @@ class MpvPlayer(
         // 换片：上一个文件「已起播」的结论、以及它未走完的计时都不能顺延过来。
         playbackStallWatchdog.reset()
         stallWatchdogActive = false
+        endOfFileWatchdog.reset()
+        userPaused = false
 
         // hwdec is a global runtime option, not a per-file loadfile option.
         MpvCore.setProperty(
@@ -773,6 +878,7 @@ class MpvPlayer(
     override fun handleRelease(): ListenableFuture<*> {
         stopRequested = true
         playbackStallWatchdog.update(false)
+        endOfFileWatchdog.update(false)
         cancelPendingDetach()
         // A size that is still inside its settle window must not reach mpv after the stop below.
         mainHandler.removeCallbacks(commitSurfaceSize)
@@ -860,6 +966,10 @@ class MpvPlayer(
     }
 
     private fun currentPositionMs(): Long {
+        // 播完之后 media3 的语义是「位置 == 时长」：进度条要走到头，上报给服务端的停止位置
+        // 也该是片尾（ExoPlayer 就是这么报的）。mpv 的 time-pos 只会停在最后一帧上，比
+        // duration 少几十到几百毫秒 —— 照搬的话，一个 1 秒的片子进度条永远停在 96%。
+        if (playbackState == STATE_ENDED && durationMs > 0) return durationMs
         // From the cache (updated by mpv's observer), not a synchronous read: this feeds
         // getState()'s content-position supplier on the main thread.
         val timePosMs = MpvCore.timePosMs
@@ -935,6 +1045,22 @@ class MpvPlayer(
     private companion object {
         /** 距结尾小于该时长时视为正常播完，不当作断流。 */
         const val END_OF_FILE_TOLERANCE_MS = 5_000L
+
+        /**
+         * 片尾兜底的检查周期（毫秒）。
+         *
+         * 比断流看门狗密得多：它只在「位置已经贴到片尾」时才可能真的收尾，误判面本来就窄，
+         * 而用户对「播完就该退出」的等待以秒计 —— 250ms 一轮，最快半秒内就能收尾。
+         */
+        const val END_OF_FILE_CHECK_INTERVAL_MS = 250L
+
+        /**
+         * 位置在片尾连续多少个周期不动才算「播完」（250ms × 4 = 1 秒）。
+         *
+         * 留一秒的余量，是为了不把「最后一帧解码慢」「刚 seek 到片尾还在取帧」当成结束；
+         * 真到了结尾，这一秒里位置本来也不会再前进。
+         */
+        const val END_OF_FILE_SETTLE_CHECKS = 4
 
         /**
          * 播放停滞的检查周期（毫秒）。
