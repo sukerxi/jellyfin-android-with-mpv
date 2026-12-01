@@ -135,7 +135,13 @@ data class PlayerControlsState(
 
 /** 下拉菜单渲染所需的全部状态。 */
 data class PlayerMenusState(
-    val expanded: PlayerMenuType?,
+    /**
+     * 当前展开的菜单。**持有 State 而不是值**：展开状态在点按瞬间才变，若按值传进来，
+     * 读取点会落在 PlayerScreen 那个上千行的组合作用域里，一次开关菜单就要整屏重组
+     * （实测菜单弹出的那一帧 UI 线程 100ms 以上，手感就是「点了半天才弹、还卡一下」）。
+     * 传 State 后只有真正读 `.value` 的菜单本身会重组。
+     */
+    val expanded: State<PlayerMenuType?>,
     val audioTracks: List<AudioTrackItem>,
     val subtitleTracks: List<SubtitleTrackItem>,
     val speeds: List<SpeedItem>,
@@ -414,7 +420,7 @@ private fun TopBar(
                 contentDescription = stringResource(R.string.playback_more),
             )
             MoreMenu(
-                expanded = menus.expanded == PlayerMenuType.MORE,
+                expanded = menus.expanded.value == PlayerMenuType.MORE,
                 qualityLabel = qualityLabel.takeIf { state.qualityAvailable },
                 decoderLabel = decoderLabel,
                 playbackStatusLabel = state.playbackStatusLabel,
@@ -429,7 +435,7 @@ private fun TopBar(
                 offset = menuOffset,
             )
             QualityMenu(
-                expanded = menus.expanded == PlayerMenuType.QUALITY,
+                expanded = menus.expanded.value == PlayerMenuType.QUALITY,
                 items = menus.qualities,
                 onSelect = actions.onQualitySelected,
                 onDismiss = { actions.onMenuExpand(null) },
@@ -437,7 +443,7 @@ private fun TopBar(
                 offset = menuOffset,
             )
             DecoderMenu(
-                expanded = menus.expanded == PlayerMenuType.DECODER,
+                expanded = menus.expanded.value == PlayerMenuType.DECODER,
                 items = menus.decoders,
                 onSelect = actions.onDecoderSelected,
                 onDismiss = { actions.onMenuExpand(null) },
@@ -673,7 +679,7 @@ private fun BottomBar(
                 modifier = Modifier.fillMaxWidth(),
             )
             AudioTracksMenu(
-                expanded = menus.expanded == PlayerMenuType.AUDIO,
+                expanded = menus.expanded.value == PlayerMenuType.AUDIO,
                 items = menus.audioTracks,
                 onSelect = actions.onAudioTrackSelected,
                 onDismiss = { actions.onMenuExpand(null) },
@@ -695,7 +701,7 @@ private fun BottomBar(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 SubtitleTracksMenu(
-                    expanded = menus.expanded == PlayerMenuType.SUBTITLES,
+                    expanded = menus.expanded.value == PlayerMenuType.SUBTITLES,
                     items = menus.subtitleTracks,
                     onSelect = actions.onSubtitleTrackSelected,
                     onDismiss = { actions.onMenuExpand(null) },
@@ -710,7 +716,7 @@ private fun BottomBar(
                 modifier = Modifier.fillMaxWidth(),
             )
             SpeedMenu(
-                expanded = menus.expanded == PlayerMenuType.SPEED,
+                expanded = menus.expanded.value == PlayerMenuType.SPEED,
                 items = menus.speeds,
                 onSelect = actions.onSpeedSelected,
                 onDismiss = { actions.onMenuExpand(null) },

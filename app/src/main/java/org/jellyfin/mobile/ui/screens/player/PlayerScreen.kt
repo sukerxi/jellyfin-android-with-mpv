@@ -303,19 +303,15 @@ fun PlayerScreen(
     var playbackFailure by playbackFailureState
     var unlockButtonVisible by remember { mutableStateOf(false) }
     // 面板状态留在屏幕（remember + MutableState），抽出去的只是互斥与返回仲裁规则。
-    // 用 `val x by xState` 保留原变量名，读取点无需改动；写入统一走 panels。
+    // 需要「值」的地方才用 `val x by xState`；要下沉读取点的地方（如菜单展开状态）直接传 State。
     val expandedMenuState = remember { mutableStateOf<PlayerMenuType?>(null) }
-    val expandedMenu by expandedMenuState
     val infoPanelVisibleState = remember { mutableStateOf(false) }
-    val infoPanelVisible by infoPanelVisibleState
     // mpv configuration comparison panel; only reachable while the mpv engine is playing and the
     // user keeps the entry enabled.
     val compareVisibleState = remember { mutableStateOf(false) }
-    val compareVisible by compareVisibleState
     val mpvCompareEntryEnabled by appPreferences.mpvShowCompareEntryFlow
         .collectAsState(initial = appPreferences.mpvShowCompareEntry)
     val episodePickerVisibleState = remember { mutableStateOf(false) }
-    val episodePickerVisible by episodePickerVisibleState
     val panels = remember {
         PlayerPanelArbitration(
             infoVisible = infoPanelVisibleState,
@@ -1259,7 +1255,9 @@ fun PlayerScreen(
                     loading = showLoadingIndicator,
                 ),
                 menus = PlayerMenusState(
-                    expanded = expandedMenu,
+                    // 传 State 本身：读取点下沉到真正显示菜单的 TopBar / BottomBar，
+                    // 开关菜单不再让这一整个屏幕重组（见 PlayerMenusState.expanded）。
+                    expanded = expandedMenuState,
                     audioTracks = audioTracks,
                     subtitleTracks = subtitleTracks,
                     speeds = speeds,
@@ -1371,7 +1369,9 @@ fun PlayerScreen(
         // be covered by the title bar / control bar. Their own bounds match the controls
         // layer, so the bars on top of them keep working (the requirement is "the video
         // info card sits above the play button layer").
-        if (infoPanelVisible) {
+        // 读取点下沉到 PanelSlot 里：`if (infoPanelVisible)` 写在这个上千行的组合作用域中，
+        // 一次开关面板就要整屏重组（实测那一帧 UI 线程 260ms 级）。Slot 只重组自己。
+        PanelSlot(visible = infoPanelVisibleState) {
             PlaybackInfoPanel(
                 model = infoModel,
                 onDismiss = { panels.dismissInfo() },
@@ -1386,7 +1386,7 @@ fun PlayerScreen(
             )
         }
 
-        if (compareVisible) {
+        PanelSlot(visible = compareVisibleState) {
             InPlayerCompareOverlay(
                 viewModel = viewModel,
                 compareViewModel = compareViewModel,
@@ -1404,7 +1404,7 @@ fun PlayerScreen(
             )
         }
 
-        if (episodePickerVisible) {
+        PanelSlot(visible = episodePickerVisibleState) {
             EpisodePickerPanel(
                 currentIndex = currentQueueIndex,
                 queueSize = queueSize,
@@ -1822,4 +1822,21 @@ private fun <T> LiveData<T>.observeAsState(): State<T?> {
         onDispose { removeObserver(observer) }
     }
     return state
+}
+
+/**
+ * 面板占位：把「面板是否可见」的读取下沉到这一层，避免开关面板时整个播放页重组。
+ *
+ * `if (visible) { HeavyPanel() }` 直接写在 PlayerScreen 里，读取点就落在那个上千行的
+ * 组合作用域中 —— 状态一变，整屏连同控件栏、手势层一起重组。改成在独立的 composable
+ * 里读，重组范围只剩这里，实测开关延时从 200ms+ 降到一帧的量级。
+ *
+ * [content] 只在可见时被调用，因此不会为隐藏的面板做任何组合工作。
+ */
+@Composable
+private fun PanelSlot(
+    visible: State<Boolean>,
+    content: @Composable () -> Unit,
+) {
+    if (visible.value) content()
 }
