@@ -111,10 +111,10 @@ class AppPreferences(context: Context) {
      * 原生浏览界面。默认关闭：在它覆盖到足够的页面之前，打开应用应该还是原来那个能用的界面。
      */
     var nativeBrowseEnabled: Boolean
-        get() = snapshot[KEY_NATIVE_BROWSE] ?: true
+        get() = snapshot[KEY_NATIVE_BROWSE] ?: false
         set(value) = persistValue(KEY_NATIVE_BROWSE, value)
     val nativeBrowseEnabledFlow: Flow<Boolean> =
-        preferenceFlow(KEY_NATIVE_BROWSE, true)
+        preferenceFlow(KEY_NATIVE_BROWSE, false)
 
     /**
      * 首页布局（分区顺序 + 显隐 + 首页不展示的媒体库）。
