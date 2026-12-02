@@ -49,6 +49,7 @@ import org.jellyfin.mobile.player.source.JellyfinMediaSource
 import org.jellyfin.mobile.player.source.RemoteJellyfinMediaSource
 import org.jellyfin.mobile.player.source.TranscodeReasonFormatter
 import org.jellyfin.mobile.player.ui.DecoderType
+import org.jellyfin.mobile.utils.format.formatFileSize
 import org.jellyfin.sdk.model.api.PlayMethod
 import org.jellyfin.sdk.model.api.TranscodeReason
 import org.jellyfin.sdk.model.api.VideoRange

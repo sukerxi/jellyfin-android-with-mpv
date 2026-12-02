@@ -53,8 +53,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
@@ -78,6 +80,10 @@ import org.jellyfin.mobile.ui.components.MediaRow
 import org.jellyfin.mobile.ui.components.SectionTitle
 import org.jellyfin.mobile.ui.components.SnackbarController
 import org.jellyfin.mobile.ui.image.rememberJellyfinImage
+import org.jellyfin.mobile.ui.screens.detail.actions.ItemActionDialogHost
+import org.jellyfin.mobile.ui.screens.detail.actions.ItemActionEvent
+import org.jellyfin.mobile.ui.screens.detail.actions.ItemActionsSheet
+import org.jellyfin.mobile.ui.screens.detail.actions.ItemActionsViewModel
 import org.jellyfin.mobile.utils.koinInject
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.ImageType
@@ -106,7 +112,6 @@ fun ItemDetailScreen(
     }
     LaunchedEffect(itemId) { actionsViewModel.prepare() }
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val actionsState by actionsViewModel.state.collectAsStateWithLifecycle()
 
     // 收藏/已看是乐观更新：失败时 ViewModel 已经把状态翻回去了，这里只负责说明
     // "为什么按钮又弹回来了"。
@@ -192,8 +197,8 @@ fun ItemDetailScreen(
             )
         }
 
-        ItemActionsSheet(state = actionsState, viewModel = actionsViewModel)
-        ItemActionDialogHost(state = actionsState, viewModel = actionsViewModel)
+        ItemActionsSheet(viewModel = actionsViewModel)
+        ItemActionDialogHost(viewModel = actionsViewModel)
     }
 }
 
@@ -742,13 +747,19 @@ private fun EpisodeRow(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
+    // 长按打开的是"这一集的管理菜单"，不是普通点击的连带动作：给一次触觉反馈，
+    // 用户才知道自己压住的是整行而不是误触了播放。
+    val haptics = LocalHapticFeedback.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .combinedClickable(
                 role = Role.Button,
                 onClick = onClick,
-                onLongClick = onLongClick,
+                onLongClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onLongClick()
+                },
             )
             .padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.Top,

@@ -568,6 +568,7 @@
     <string name="item_action_save">保存</string>
     <string name="item_action_back">返回</string>
     <string name="item_action_loading">加载中…</string>
+    <string name="item_action_retry">重试</string>
     <string name="item_action_empty_options">还没有内容</string>
     <string name="item_action_new_collection_hint">新集合名称</string>
     <string name="item_action_new_playlist_hint">新播放列表名称</string>
@@ -633,6 +634,8 @@
     <string name="subtitle_editor_no_results">没有找到字幕</string>
     <string name="subtitle_editor_downloads">%1$d 次下载</string>
     <string name="subtitle_editor_no_file">未选择文件</string>
+    <string name="subtitle_editor_upload_action">上传</string>
+    <string name="subtitle_editor_clear_file">清除已选文件</string>
 
     <!-- 播放列表 -->
     <string name="browse_playlists">播放列表</string>

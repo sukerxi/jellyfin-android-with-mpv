@@ -598,6 +598,7 @@
     <string name="item_action_save">Save</string>
     <string name="item_action_back">Back</string>
     <string name="item_action_loading">Loading…</string>
+    <string name="item_action_retry">Retry</string>
     <string name="item_action_empty_options">Nothing here yet</string>
     <string name="item_action_new_collection_hint">New collection name</string>
     <string name="item_action_new_playlist_hint">New playlist name</string>
@@ -663,6 +664,8 @@
     <string name="subtitle_editor_no_results">No subtitles found</string>
     <string name="subtitle_editor_downloads">%1$d downloads</string>
     <string name="subtitle_editor_no_file">No file selected</string>
+    <string name="subtitle_editor_upload_action">Upload</string>
+    <string name="subtitle_editor_clear_file">Clear selected file</string>
 
     <!-- Playlists -->
     <string name="browse_playlists">Playlists</string>

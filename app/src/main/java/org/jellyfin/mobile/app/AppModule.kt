@@ -32,7 +32,11 @@ import okhttp3.OkHttpClient
 import org.jellyfin.mobile.MainViewModel
 import org.jellyfin.mobile.bridge.MediaSegments
 import org.jellyfin.mobile.bridge.NativePlayer
+import org.jellyfin.mobile.data.content.ContentUriReader
 import org.jellyfin.mobile.data.item.ItemActionsRepository
+import org.jellyfin.mobile.data.item.ItemImageRepository
+import org.jellyfin.mobile.data.item.ItemMediaRepository
+import org.jellyfin.mobile.data.item.ItemMetadataRepository
 import org.jellyfin.mobile.data.item.ItemRepository
 import org.jellyfin.mobile.data.playlist.PlaylistRepository
 import org.jellyfin.mobile.downloads.DownloadManager
@@ -72,6 +76,7 @@ import org.jellyfin.mobile.webapp.WebappFunctionChannel
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.util.AuthorizationHeaderBuilder
 import org.koin.android.ext.koin.androidApplication
+import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.dsl.viewModel
 import org.koin.core.qualifier.named
 import org.koin.dsl.module
@@ -101,8 +106,12 @@ val applicationModule = module {
 
     // 浏览界面的数据入口与图片请求构造
     single { ItemRepository(get(), get()) }
-    // 详情页「更多」菜单的写操作（集合/播放列表/删除/刷新/字幕/图片）
+    // 详情页「更多」菜单：按领域拆成四个仓库，各自只管一件事
     single { ItemActionsRepository(get(), get()) }
+    single { ItemMetadataRepository(get(), get()) }
+    single { ItemImageRepository(get()) }
+    single { ItemMediaRepository(get(), get()) }
+    single { ContentUriReader(androidContext()) }
     // 播放列表：条目 id 语义与通用条目查询不同，单独一个仓库
     single { PlaylistRepository(get(), get()) }
     single { JellyfinImageRequests(get()) }

@@ -53,19 +53,6 @@ fun formatDataPerMinute(bitrate: Int): String {
     return "%.0f MB".format(Locale.getDefault(), megabytes)
 }
 
-/** 文件大小格式化：B / KB / MB / GB / TB。 */
-fun formatFileSize(bytes: Long): String {
-    val units = arrayOf("B", "KB", "MB", "GB", "TB")
-    var value = bytes.toDouble()
-    var unitIndex = 0
-    while (value >= 1024 && unitIndex < units.lastIndex) {
-        value /= 1024
-        unitIndex++
-    }
-    val formatted = if (unitIndex == 0) value.toInt().toString() else "%.2f".format(Locale.getDefault(), value)
-    return "$formatted ${units[unitIndex]}"
-}
-
 /** 音轨/字幕菜单项标题（与旧 buildMenuItems 一致）。 */
 fun formatStreamTitle(displayTitle: String?, language: String?, codec: String?): String =
     displayTitle ?: "$language ($codec)"
