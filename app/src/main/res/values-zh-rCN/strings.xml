@@ -607,6 +607,32 @@
     <string name="metadata_editor_rating">分级</string>
     <string name="metadata_editor_community_rating">社区评分</string>
     <string name="metadata_editor_genres">类型（用逗号分隔）</string>
+    <string name="metadata_editor_section_basic">基础</string>
+    <string name="metadata_editor_section_dates">日期与时长</string>
+    <string name="metadata_editor_section_ratings">分级与评分</string>
+    <string name="metadata_editor_section_organize">分类</string>
+    <string name="metadata_editor_section_advanced">高级</string>
+    <string name="metadata_editor_sort_title">排序名</string>
+    <string name="metadata_editor_tagline">宣传语</string>
+    <string name="metadata_editor_premiere_date">首播日期</string>
+    <string name="metadata_editor_end_date">结束日期</string>
+    <string name="metadata_editor_clear_end_date">清除结束日期</string>
+    <string name="metadata_editor_pick_date">选择日期</string>
+    <string name="metadata_editor_clear_premiere_date">清除首播日期</string>
+    <string name="metadata_editor_confirm_date">确定</string>
+    <string name="metadata_editor_custom_rating">自定义分级</string>
+    <string name="metadata_editor_critic_rating">影评人评分</string>
+    <string name="metadata_editor_tags">标签（逗号分隔）</string>
+    <string name="metadata_editor_studios">制片公司（逗号分隔）</string>
+    <string name="metadata_editor_production_locations">拍摄地（逗号分隔）</string>
+    <string name="metadata_editor_runtime">时长（分钟）</string>
+    <string name="metadata_editor_aspect_ratio">画面比例</string>
+    <string name="metadata_editor_lock">锁定此条目</string>
+    <string name="metadata_editor_lock_summary">避免刷新元数据时覆盖手动修改。</string>
+    <string name="metadata_editor_discard_title">放弃修改？</string>
+    <string name="metadata_editor_discard_message">这次的修改还没有保存。</string>
+    <string name="metadata_editor_discard_confirm">放弃</string>
+    <string name="metadata_editor_discard_keep">继续编辑</string>
 
     <!-- 修改图片 -->
     <string name="image_editor_title">修改图片</string>

@@ -51,6 +51,7 @@ private val EditableImageTypes = listOf(
 internal fun ImageEditorPanel(
     editor: ImageEditor,
     itemId: UUID,
+    itemName: String,
     onBack: () -> Unit,
 ) {
     val state by editor.state.collectAsStateWithLifecycle()
@@ -63,8 +64,9 @@ internal fun ImageEditorPanel(
         if (uri != null && type != null) editor.upload(type, uri)
     }
 
-    SheetPanel(
+    EditorScaffold(
         titleRes = R.string.image_editor_title,
+        subtitle = itemName,
         onBack = onBack,
         busy = state.busy,
     ) {
@@ -74,7 +76,7 @@ internal fun ImageEditorPanel(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (state.loading) {
-            SheetLoading()
+            PanelLoading()
         } else {
             EditableImageTypes.forEachIndexed { index, type ->
                 if (index > 0) {

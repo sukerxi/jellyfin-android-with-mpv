@@ -65,6 +65,7 @@ private val SubtitleLanguages = listOf("chi" to "中文", "eng" to "English", "j
 internal fun SubtitleEditorPanel(
     editor: SubtitleEditor,
     canDeleteTracks: Boolean,
+    itemName: String,
     onBack: () -> Unit,
 ) {
     val state by editor.state.collectAsStateWithLifecycle()
@@ -81,14 +82,15 @@ internal fun SubtitleEditorPanel(
         if (uri != null) scope.launch { selectedName = editor.fileName(uri) }
     }
 
-    SheetPanel(
+    EditorScaffold(
         titleRes = R.string.subtitle_editor_title,
+        subtitle = itemName,
         onBack = onBack,
         busy = state.busy,
     ) {
-        SheetSectionTitle(stringResource(R.string.subtitle_editor_current))
+        PanelSectionTitle(stringResource(R.string.subtitle_editor_current))
         when {
-            state.loading -> SheetLoading()
+            state.loading -> PanelLoading()
             state.tracks.isEmpty() -> Text(
                 text = stringResource(R.string.subtitle_editor_none),
                 style = MaterialTheme.typography.bodySmall,
@@ -107,7 +109,7 @@ internal fun SubtitleEditorPanel(
 
         HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
 
-        SheetSectionTitle(stringResource(R.string.subtitle_editor_upload))
+        PanelSectionTitle(stringResource(R.string.subtitle_editor_upload))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Button(onClick = { picker.launch(SubtitleMimeTypes) }) {
                 Text(text = stringResource(R.string.subtitle_editor_choose_file))
@@ -137,12 +139,12 @@ internal fun SubtitleEditorPanel(
             }
         }
         LanguageChips(selected = uploadLanguage, onSelect = { uploadLanguage = it })
-        SheetPrimaryButton(
+        PanelPrimaryButton(
             text = stringResource(R.string.subtitle_editor_upload_action),
             enabled = selectedUri != null,
             loading = state.busy,
             onClick = {
-                val uri = selectedUri ?: return@SheetPrimaryButton
+                val uri = selectedUri ?: return@PanelPrimaryButton
                 // 上传成功才清空选择：失败时用户不用重新挑一遍同一个文件。
                 editor.upload(uri, uploadLanguage) {
                     selectedUri = null
@@ -153,7 +155,7 @@ internal fun SubtitleEditorPanel(
 
         HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
 
-        SheetSectionTitle(stringResource(R.string.subtitle_editor_search))
+        PanelSectionTitle(stringResource(R.string.subtitle_editor_search))
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -181,7 +183,7 @@ internal fun SubtitleEditorPanel(
         LanguageChips(selected = searchLanguage, onSelect = { searchLanguage = it })
 
         when {
-            state.searching -> SheetLoading()
+            state.searching -> PanelLoading()
             state.remoteResults.isNotEmpty() -> state.remoteResults.forEach { option ->
                 RemoteSubtitleRow(
                     option = option,

@@ -191,12 +191,18 @@ fun LibraryCard(
 ) {
     val width = 160.dp
     val height = 90.dp
+    val request = rememberJellyfinImage(
+        itemId = library.id,
+        imageType = ImageType.PRIMARY,
+        tag = library.imageTag,
+        width = width,
+        height = height,
+    )
     Column(
         modifier = modifier
             .width(width)
             .clip(CardCorner)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(bottom = 6.dp),
+            .clickable(role = Role.Button, onClick = onClick),
     ) {
         Box(
             modifier = Modifier
@@ -210,29 +216,29 @@ fun LibraryCard(
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            val request = rememberJellyfinImage(
-                itemId = library.id,
-                imageType = ImageType.PRIMARY,
-                tag = library.imageTag,
-                width = width,
-                height = height,
-            )
             if (request != null) {
                 AsyncImage(
                     model = request,
-                    contentDescription = null,
+                    // 库封面通常已经把库名画在图里，图本身就是这张卡的名字；下面不再有文字，
+                    // 读屏只能靠这条描述，所以不能留空。
+                    contentDescription = library.name,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
         }
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = library.name,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            style = MaterialTheme.typography.titleSmall,
-        )
+        // 有封面就不再在下面重复一遍库名：首页这一行里「动漫番剧」四个字出现两次，
+        // 一次在图里、一次在图下，纯粹是噪音。只有没有封面时才用文字兜底 ——
+        // 一行只剩库图标的卡片，谁也认不出是哪个库。
+        if (request == null) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = library.name,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.titleSmall,
+            )
+        }
     }
 }
 

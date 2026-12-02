@@ -21,11 +21,11 @@ import org.jellyfin.mobile.utils.format.formatDurationCompact
 import org.jellyfin.mobile.utils.format.formatFileSize
 
 @Composable
-internal fun MediaInfoPanel(editor: MediaInfoEditor, onBack: () -> Unit) {
+internal fun MediaInfoPanel(editor: MediaInfoEditor, itemName: String, onBack: () -> Unit) {
     val state by editor.state.collectAsStateWithLifecycle()
-    SheetPanel(titleRes = R.string.media_info_title, onBack = onBack) {
+    EditorScaffold(titleRes = R.string.media_info_title, subtitle = itemName, onBack = onBack) {
         when {
-            state.loading -> SheetLoading()
+            state.loading -> PanelLoading()
             state.info == null -> Text(
                 text = stringResource(R.string.media_info_empty),
                 style = MaterialTheme.typography.bodyMedium,
@@ -39,7 +39,7 @@ internal fun MediaInfoPanel(editor: MediaInfoEditor, onBack: () -> Unit) {
 
 @Composable
 private fun MediaInfoContent(info: ItemMediaInfo) {
-    SheetSectionTitle(stringResource(R.string.media_info_file))
+    PanelSectionTitle(stringResource(R.string.media_info_file))
     info.container?.let { InfoRow(stringResource(R.string.media_info_container), it.uppercase()) }
     info.size?.let { InfoRow(stringResource(R.string.media_info_size), formatFileSize(it)) }
     info.bitrate?.takeIf { it > 0 }?.let {
@@ -57,7 +57,7 @@ private fun MediaInfoContent(info: ItemMediaInfo) {
     }
     if (info.subtitles.isNotEmpty()) {
         Spacer(modifier = Modifier.height(4.dp))
-        SheetSectionTitle(stringResource(R.string.media_info_subtitles))
+        PanelSectionTitle(stringResource(R.string.media_info_subtitles))
         info.subtitles.forEach { SubtitleInfoRow(it) }
     }
 }
@@ -65,7 +65,7 @@ private fun MediaInfoContent(info: ItemMediaInfo) {
 @Composable
 private fun TrackSection(title: String, tracks: List<MediaTrack>) {
     Spacer(modifier = Modifier.height(4.dp))
-    SheetSectionTitle(title)
+    PanelSectionTitle(title)
     tracks.forEach { track ->
         Column(modifier = Modifier.padding(vertical = 2.dp)) {
             Text(text = track.title, style = MaterialTheme.typography.bodyMedium)

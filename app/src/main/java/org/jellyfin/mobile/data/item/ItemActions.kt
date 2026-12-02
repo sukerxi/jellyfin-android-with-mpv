@@ -97,13 +97,35 @@ enum class MetadataRefresh {
     SCAN,
 }
 
-/** 编辑元数据时表单里的可编辑字段。 */
+/**
+ * 编辑元数据时表单里的可编辑字段。
+ *
+ * 除了 [lockData] 全部用字符串存：输入框允许"16:"、"-"、"2026-1"这种中间态，解析统一
+ * 放到保存那一刻做。中途做类型转换会把光标顶回去，输入体验立刻变差。
+ *
+ * 字段集合对齐网页版编辑器，但去掉了服务端会静默丢弃的那些：宣传语只留一行
+ * （`ItemUpdateController` 只取 `Taglines.FirstOrDefault()`），时长只在剧集上出现
+ * （`RunTimeTicks` 只在 `item is Series` 时赋值，电影时长来自 ffprobe）。
+ */
 data class MetadataDraft(
     val name: String,
     val originalTitle: String,
+    /** 网页版叫 "Sort title"，服务端字段是 ForcedSortName。 */
+    val forcedSortName: String,
     val overview: String,
+    val tagline: String,
+    val premiereDate: String,
+    val endDate: String,
     val productionYear: String,
     val officialRating: String,
+    val customRating: String,
     val communityRating: String,
+    val criticRating: String,
     val genres: String,
+    val tags: String,
+    val studios: String,
+    val productionLocations: String,
+    val runtimeMinutes: String,
+    val aspectRatio: String,
+    val lockData: Boolean,
 )

@@ -5,10 +5,8 @@ import kotlinx.coroutines.withContext
 import org.jellyfin.mobile.app.ApiClientController
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.itemUpdateApi
-import org.jellyfin.sdk.api.client.extensions.itemsApi
+import org.jellyfin.sdk.api.client.extensions.userLibraryApi
 import org.jellyfin.sdk.model.api.BaseItemDto
-import org.jellyfin.sdk.model.api.ItemFields
-import org.jellyfin.sdk.model.api.request.GetItemsRequest
 import java.util.UUID
 
 /**
@@ -24,14 +22,15 @@ class ItemMetadataRepository(
     private suspend fun requireUserId(): UUID =
         apiClientController.loadSavedUser()?.userId ?: error("No signed-in user")
 
+    /**
+     * 读单条目的完整 DTO。
+     *
+     * 走 `/Users/{userId}/Items/{itemId}`（[userLibraryApi]，也就是网页版编辑器用的那个接口）
+     * 而不是 `getItems` + `Fields`：编辑器要回传整包，任何字段在读取时被裁掉，保存时就会
+     * 把服务端的那一项清空。字段列表靠猜迟早漏一个。
+     */
     suspend fun getMetadata(itemId: UUID): BaseItemDto = withContext(Dispatchers.IO) {
-        apiClient.itemsApi.getItems(
-            GetItemsRequest(
-                userId = requireUserId(),
-                ids = listOf(itemId),
-                fields = setOf(ItemFields.GENRES, ItemFields.OVERVIEW, ItemFields.ORIGINAL_TITLE),
-            ),
-        ).content.items.orEmpty().firstOrNull() ?: error("Item not found: $itemId")
+        apiClient.userLibraryApi.getItem(itemId = itemId, userId = requireUserId()).content
     }
 
     /**

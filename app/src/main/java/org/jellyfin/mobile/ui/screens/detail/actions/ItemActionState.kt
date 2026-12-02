@@ -8,6 +8,7 @@ import org.jellyfin.mobile.data.item.MetadataDraft
 import org.jellyfin.mobile.data.item.NamedOption
 import org.jellyfin.mobile.data.item.RemoteSubtitleOption
 import org.jellyfin.mobile.data.item.SubtitleTrack
+import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.ImageType
 
 /** 「更多」菜单里的长内容面板。都放在同一个 ModalBottomSheet 里，互斥显示。 */
@@ -59,11 +60,17 @@ sealed interface ItemActionEvent {
     data object Changed : ItemActionEvent
 }
 
-/** 元数据面板。`draft` 同时是"服务端当前值"，用来判断有没有真的改过。 */
+/**
+ * 元数据面板。`draft` 同时是"服务端当前值"，用来判断有没有真的改过。
+ *
+ * [type] 只影响显示哪些字段：时长与结束日期只有剧集能改（服务端也只在剧集上接受它们），
+ * 电影上摆出来就是个改不动的输入框。
+ */
 data class MetadataEditorState(
     val loading: Boolean = false,
     val draft: MetadataDraft? = null,
     val saving: Boolean = false,
+    val type: BaseItemKind? = null,
 )
 
 /** 图片面板。[pendingType] 让加载圈只出现在正在上传的那一行。 */

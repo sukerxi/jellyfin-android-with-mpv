@@ -637,6 +637,32 @@
     <string name="metadata_editor_rating">Official rating</string>
     <string name="metadata_editor_community_rating">Community rating</string>
     <string name="metadata_editor_genres">Genres (comma separated)</string>
+    <string name="metadata_editor_section_basic">Basics</string>
+    <string name="metadata_editor_section_dates">Dates &amp; runtime</string>
+    <string name="metadata_editor_section_ratings">Ratings</string>
+    <string name="metadata_editor_section_organize">Organize</string>
+    <string name="metadata_editor_section_advanced">Advanced</string>
+    <string name="metadata_editor_sort_title">Sort title</string>
+    <string name="metadata_editor_tagline">Tagline</string>
+    <string name="metadata_editor_premiere_date">Premiere date</string>
+    <string name="metadata_editor_end_date">End date</string>
+    <string name="metadata_editor_clear_end_date">Clear end date</string>
+    <string name="metadata_editor_pick_date">Choose a date</string>
+    <string name="metadata_editor_clear_premiere_date">Clear premiere date</string>
+    <string name="metadata_editor_confirm_date">OK</string>
+    <string name="metadata_editor_custom_rating">Custom rating</string>
+    <string name="metadata_editor_critic_rating">Critic rating</string>
+    <string name="metadata_editor_tags">Tags (comma separated)</string>
+    <string name="metadata_editor_studios">Studios (comma separated)</string>
+    <string name="metadata_editor_production_locations">Production locations (comma separated)</string>
+    <string name="metadata_editor_runtime">Runtime (minutes)</string>
+    <string name="metadata_editor_aspect_ratio">Aspect ratio</string>
+    <string name="metadata_editor_lock">Lock this item</string>
+    <string name="metadata_editor_lock_summary">Keeps metadata refreshes from overwriting your edits.</string>
+    <string name="metadata_editor_discard_title">Discard changes?</string>
+    <string name="metadata_editor_discard_message">Your edits to this item have not been saved.</string>
+    <string name="metadata_editor_discard_confirm">Discard</string>
+    <string name="metadata_editor_discard_keep">Keep editing</string>
 
     <!-- Image editor -->
     <string name="image_editor_title">Edit images</string>
