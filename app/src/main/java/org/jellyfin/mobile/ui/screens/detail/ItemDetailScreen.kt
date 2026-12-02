@@ -1,7 +1,11 @@
 package org.jellyfin.mobile.ui.screens.detail
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -31,6 +35,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalIconButton
@@ -49,6 +54,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
@@ -59,6 +65,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import org.jellyfin.mobile.R
+import org.jellyfin.mobile.data.item.ActionTarget
 import org.jellyfin.mobile.data.item.ArtworkShape
 import org.jellyfin.mobile.data.item.ItemDetail
 import org.jellyfin.mobile.data.item.MediaCardItem
@@ -91,12 +98,15 @@ fun ItemDetailScreen(
      */
     playbackRefreshTick: Int = 0,
     viewModel: ItemDetailViewModel = viewModel(),
+    actionsViewModel: ItemActionsViewModel = viewModel(),
 ) {
     LaunchedEffect(itemId) { viewModel.load(itemId) }
     LaunchedEffect(playbackRefreshTick) {
         if (playbackRefreshTick > 0) viewModel.refreshSilently()
     }
+    LaunchedEffect(itemId) { actionsViewModel.prepare() }
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val actionsState by actionsViewModel.state.collectAsStateWithLifecycle()
 
     // 收藏/已看是乐观更新：失败时 ViewModel 已经把状态翻回去了，这里只负责说明
     // "为什么按钮又弹回来了"。
@@ -108,6 +118,36 @@ fun ItemDetailScreen(
             when (event) {
                 DetailEvent.ActionFailed -> snackbarController.show(actionFailedMessage)
                 DetailEvent.NothingToPlay -> snackbarController.show(nothingToPlayMessage)
+            }
+        }
+    }
+
+    // 菜单动作的一次性结果：提示、剪贴板、删除后退出、改完后刷新详情。
+    val context = LocalContext.current
+    val copiedMessage = stringResource(R.string.item_action_copied)
+    LaunchedEffect(actionsViewModel) {
+        actionsViewModel.events.collect { event ->
+            when (event) {
+                is ItemActionEvent.Message -> snackbarController.show(
+                    if (event.arg != null) {
+                        context.getString(event.textRes, event.arg)
+                    } else {
+                        context.getString(event.textRes)
+                    },
+                )
+
+                is ItemActionEvent.Copied -> {
+                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    clipboard?.setPrimaryClip(ClipData.newPlainText("stream", event.url))
+                    snackbarController.show(copiedMessage)
+                }
+
+                is ItemActionEvent.Deleted -> {
+                    snackbarController.show(context.getString(R.string.item_action_deleted, event.name))
+                    onBack()
+                }
+
+                ItemActionEvent.Changed -> viewModel.refreshSilently()
             }
         }
     }
@@ -132,6 +172,7 @@ fun ItemDetailScreen(
                 onTogglePlayed = viewModel::togglePlayed,
                 onSeasonSelected = viewModel::selectSeason,
                 onItemClick = onItemClick,
+                onShowActions = actionsViewModel::showActions,
             )
         }
 
@@ -150,6 +191,9 @@ fun ItemDetailScreen(
                 tint = Color.White,
             )
         }
+
+        ItemActionsSheet(state = actionsState, viewModel = actionsViewModel)
+        ItemActionDialogHost(state = actionsState, viewModel = actionsViewModel)
     }
 }
 
@@ -162,6 +206,7 @@ private fun DetailBody(
     onTogglePlayed: () -> Unit,
     onSeasonSelected: (UUID) -> Unit,
     onItemClick: (UUID) -> Unit,
+    onShowActions: (ActionTarget) -> Unit,
 ) {
     val detail = content.detail
     // 只有背景大图的条目才画大图。自建库（测试片、家庭视频、侧载的资源）往往只有海报，
@@ -200,6 +245,7 @@ private fun DetailBody(
                     onPlayFromStart = onPlayFromStart,
                     onToggleFavorite = onToggleFavorite,
                     onTogglePlayed = onTogglePlayed,
+                    onMore = { onShowActions(ActionTarget(detail.id, detail.name, detail.type)) },
                 )
             }
             // 演职人员紧跟简介：网页版也是这个位置，看完"这是什么"自然会想知道"谁演的"。
@@ -230,7 +276,13 @@ private fun DetailBody(
                     SectionTitle(text = stringResource(R.string.browse_episodes))
                 }
                 items(items = content.episodes, key = { it.id }, contentType = { "episode" }) { episode ->
-                    EpisodeRow(episode = episode, onClick = { onPlay(episode) })
+                    EpisodeRow(
+                        episode = episode,
+                        onClick = { onPlay(episode) },
+                        onLongClick = {
+                            onShowActions(ActionTarget(episode.id, episode.name, episode.type))
+                        },
+                    )
                 }
                 if (content.episodes.isEmpty() && !content.episodesLoading) {
                     item(key = "no_episodes") {
@@ -459,6 +511,7 @@ private fun Summary(
     onPlayFromStart: () -> Unit,
     onToggleFavorite: () -> Unit,
     onTogglePlayed: () -> Unit,
+    onMore: () -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -470,6 +523,23 @@ private fun Summary(
         // 先取好文案再拼 meta：buildList 的 lambda 不是 @Composable，里面不能调
         // stringResource。
         val runtimeText = detail.runTimeTicks?.let { formatRuntime(it) }
+        // 单集详情要把「第几季第几集」写出来：标题往往只是一个名字，光看标题不知道
+        // 这一集在整部剧里的位置。列表页的集数见 EpisodeRow。
+        val episodeLabel = if (detail.type == BaseItemKind.EPISODE) {
+            val season = detail.parentIndexNumber
+                ?.takeIf { it > 0 }
+                ?.let { stringResource(R.string.browse_season_number, it) }
+            val episode = detail.indexNumber?.let {
+                if (it > 0) {
+                    stringResource(R.string.browse_episode_number, it)
+                } else {
+                    stringResource(R.string.browse_special_episode)
+                }
+            }
+            listOfNotNull(season, episode).joinToString(" · ").takeIf { it.isNotEmpty() }
+        } else {
+            null
+        }
         val collectionText = if (collectionCount > 0) {
             stringResource(R.string.browse_collection_count, collectionCount)
         } else {
@@ -480,6 +550,7 @@ private fun Summary(
             // （Genres）会被服务端从子项里聚合出奇怪的结果（例如一整个合集只有
             // "Music"），反而误导。
             collectionText?.let { add(it) }
+            episodeLabel?.let { add(it) }
             detail.productionYear?.let { add(it.toString()) }
             if (detail.type != BaseItemKind.SERIES) {
                 runtimeText?.let { add(it) }
@@ -561,6 +632,17 @@ private fun Summary(
                     contentDescription = stringResource(
                         if (detail.played) R.string.browse_mark_unplayed else R.string.browse_mark_played,
                     ),
+                )
+            }
+            // 「更多」：老版把整屏动作放在长按菜单里，新版给一个可见入口，
+            // 单集行同样支持长按打开同一套动作。
+            FilledTonalIconButton(
+                onClick = onMore,
+                modifier = Modifier.size(48.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.MoreVert,
+                    contentDescription = stringResource(R.string.item_actions_more),
                 )
             }
         }
@@ -658,11 +740,16 @@ private fun SeasonRow(
 private fun EpisodeRow(
     episode: MediaCardItem,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(role = Role.Button, onClick = onClick)
+            .combinedClickable(
+                role = Role.Button,
+                onClick = onClick,
+                onLongClick = onLongClick,
+            )
             .padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.Top,
     ) {
@@ -714,6 +801,18 @@ private fun EpisodeRow(
                 .padding(start = 12.dp)
                 .weight(1f),
         ) {
+            // 集数单独一行：只显示标题时，一屏十集全是名字，看不出看到第几集了。
+            episode.indexNumber?.let { number ->
+                Text(
+                    text = if (number > 0) {
+                        stringResource(R.string.browse_episode_number, number)
+                    } else {
+                        stringResource(R.string.browse_special_episode)
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
             Text(
                 text = episode.name,
                 style = MaterialTheme.typography.titleSmall,

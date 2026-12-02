@@ -32,6 +32,7 @@ import okhttp3.OkHttpClient
 import org.jellyfin.mobile.MainViewModel
 import org.jellyfin.mobile.bridge.MediaSegments
 import org.jellyfin.mobile.bridge.NativePlayer
+import org.jellyfin.mobile.data.item.ItemActionsRepository
 import org.jellyfin.mobile.data.item.ItemRepository
 import org.jellyfin.mobile.data.playlist.PlaylistRepository
 import org.jellyfin.mobile.downloads.DownloadManager
@@ -100,6 +101,8 @@ val applicationModule = module {
 
     // 浏览界面的数据入口与图片请求构造
     single { ItemRepository(get(), get()) }
+    // 详情页「更多」菜单的写操作（集合/播放列表/删除/刷新/字幕/图片）
+    single { ItemActionsRepository(get(), get()) }
     // 播放列表：条目 id 语义与通用条目查询不同，单独一个仓库
     single { PlaylistRepository(get(), get()) }
     single { JellyfinImageRequests(get()) }

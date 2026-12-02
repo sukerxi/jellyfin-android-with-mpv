@@ -560,6 +560,109 @@
     <string name="browse_see_all">See all</string>
     <string name="browse_cast">Cast</string>
     <string name="browse_similar">More like this</string>
+    <string name="browse_episode_number">Episode %1$d</string>
+    <string name="browse_special_episode">Special</string>
+    <string name="browse_season_number">Season %1$d</string>
+
+    <!-- Item actions -->
+    <string name="item_actions_more">More options</string>
+    <string name="item_action_add_to_collection">Add to collection</string>
+    <string name="item_action_add_to_playlist">Add to playlist</string>
+    <string name="item_action_download">Download</string>
+    <string name="item_action_copy_stream_url">Copy stream URL</string>
+    <string name="item_action_delete">Delete</string>
+    <string name="item_action_edit_metadata">Edit metadata</string>
+    <string name="item_action_edit_images">Edit images</string>
+    <string name="item_action_edit_subtitles">Edit subtitles</string>
+    <string name="item_action_media_info">Media info</string>
+    <string name="item_action_refresh_metadata">Refresh metadata</string>
+    <string name="item_action_added_to_collection">Added to “%1$s”</string>
+    <string name="item_action_added_to_playlist">Added to “%1$s”</string>
+    <string name="item_action_created_collection">Created collection “%1$s”</string>
+    <string name="item_action_created_playlist">Created playlist “%1$s”</string>
+    <string name="item_action_download_queued">Added to the download queue</string>
+    <string name="item_action_copied">Stream URL copied</string>
+    <string name="item_action_deleted">Deleted “%1$s”</string>
+    <string name="item_action_refresh_queued">Refresh queued</string>
+    <string name="item_action_saved">Saved</string>
+    <string name="item_action_failed">Couldn\'t complete that action</string>
+    <string name="item_action_image_saved">Image updated</string>
+    <string name="item_action_image_deleted">Image deleted</string>
+    <string name="item_action_subtitle_uploaded">Subtitle updated</string>
+    <string name="item_action_subtitle_deleted">Subtitle deleted</string>
+    <string name="item_action_subtitle_unsupported">That subtitle format isn\'t supported</string>
+    <string name="item_action_delete_title">Delete “%1$s”?</string>
+    <string name="item_action_delete_message">This removes the item from the library and deletes its files on the server. This can\'t be undone.</string>
+    <string name="item_action_delete_confirm">Delete</string>
+    <string name="item_action_cancel">Cancel</string>
+    <string name="item_action_save">Save</string>
+    <string name="item_action_back">Back</string>
+    <string name="item_action_loading">Loading…</string>
+    <string name="item_action_empty_options">Nothing here yet</string>
+    <string name="item_action_new_collection_hint">New collection name</string>
+    <string name="item_action_new_playlist_hint">New playlist name</string>
+    <string name="item_action_create_and_add">Create and add</string>
+    <string name="item_action_option_count">%1$d items</string>
+
+    <!-- Refresh metadata -->
+    <string name="metadata_refresh_title">Refresh metadata</string>
+    <string name="metadata_refresh_missing">Refresh missing metadata</string>
+    <string name="metadata_refresh_missing_summary">Fill empty fields only and keep existing content</string>
+    <string name="metadata_refresh_full">Replace all metadata</string>
+    <string name="metadata_refresh_full_summary">Fetch all information and images again</string>
+    <string name="metadata_refresh_scan">Scan media files only</string>
+    <string name="metadata_refresh_scan_summary">Update file information without contacting providers</string>
+
+    <!-- Media info -->
+    <string name="media_info_title">Media info</string>
+    <string name="media_info_file">File</string>
+    <string name="media_info_container">Container</string>
+    <string name="media_info_size">Size</string>
+    <string name="media_info_bitrate">Bitrate</string>
+    <string name="media_info_runtime">Runtime</string>
+    <string name="media_info_video">Video</string>
+    <string name="media_info_audio">Audio</string>
+    <string name="media_info_subtitles">Subtitles</string>
+    <string name="media_info_empty">No media file information for this item</string>
+    <string name="media_info_external">External</string>
+    <string name="media_info_embedded">Embedded</string>
+
+    <!-- Metadata editor -->
+    <string name="metadata_editor_title">Edit metadata</string>
+    <string name="metadata_editor_name">Name</string>
+    <string name="metadata_editor_original_title">Original title</string>
+    <string name="metadata_editor_overview">Overview</string>
+    <string name="metadata_editor_year">Year</string>
+    <string name="metadata_editor_rating">Official rating</string>
+    <string name="metadata_editor_community_rating">Community rating</string>
+    <string name="metadata_editor_genres">Genres (comma separated)</string>
+
+    <!-- Image editor -->
+    <string name="image_editor_title">Edit images</string>
+    <string name="image_editor_primary">Primary</string>
+    <string name="image_editor_backdrop">Backdrop</string>
+    <string name="image_editor_thumb">Thumb</string>
+    <string name="image_editor_logo">Logo</string>
+    <string name="image_editor_choose">Choose image</string>
+    <string name="image_editor_replace">Replace</string>
+    <string name="image_editor_delete">Delete image</string>
+    <string name="image_editor_none">No image</string>
+    <string name="image_editor_hint">Images are uploaded to the server immediately.</string>
+
+    <!-- Subtitle editor -->
+    <string name="subtitle_editor_title">Edit subtitles</string>
+    <string name="subtitle_editor_current">Current subtitles</string>
+    <string name="subtitle_editor_none">No subtitles</string>
+    <string name="subtitle_editor_delete">Delete subtitle</string>
+    <string name="subtitle_editor_upload">Upload subtitle</string>
+    <string name="subtitle_editor_choose_file">Choose file</string>
+    <string name="subtitle_editor_language">Language</string>
+    <string name="subtitle_editor_search">Search online</string>
+    <string name="subtitle_editor_search_hint">Language code (chi, eng, jpn…)</string>
+    <string name="subtitle_editor_search_action">Search</string>
+    <string name="subtitle_editor_no_results">No subtitles found</string>
+    <string name="subtitle_editor_downloads">%1$d downloads</string>
+    <string name="subtitle_editor_no_file">No file selected</string>
 
     <!-- Playlists -->
     <string name="browse_playlists">Playlists</string>

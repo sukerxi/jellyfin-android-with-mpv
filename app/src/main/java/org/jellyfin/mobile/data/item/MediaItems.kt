@@ -41,6 +41,15 @@ data class MediaCardItem(
     val resumeTicks: Long,
     val durationTicks: Long?,
     val playedPercentage: Double?,
+    /**
+     * 集数 / 季数。
+     *
+     * 详情页的剧集列表需要「第 N 集」这一行：只靠标题时，用户看不出这一集在季里的
+     * 位置（服务端的集标题往往只是「界线与高墙」这种名字）。卡片副标题里虽然拼过
+     * 「S1 E3」，但那是给列表页用的，详情页每行都重复剧名只是噪音。
+     */
+    val indexNumber: Int? = null,
+    val parentIndexNumber: Int? = null,
 )
 
 /**
@@ -235,6 +244,8 @@ fun BaseItemDto.toCard(): MediaCardItem {
         resumeTicks = user?.playbackPositionTicks ?: 0L,
         durationTicks = runTimeTicks,
         playedPercentage = user?.playedPercentage,
+        indexNumber = indexNumber,
+        parentIndexNumber = parentIndexNumber,
     )
 }
 
