@@ -104,8 +104,8 @@ enum class MetadataRefresh {
  * 放到保存那一刻做。中途做类型转换会把光标顶回去，输入体验立刻变差。
  *
  * 字段集合对齐网页版编辑器，但去掉了服务端会静默丢弃的那些：宣传语只留一行
- * （`ItemUpdateController` 只取 `Taglines.FirstOrDefault()`），时长只在剧集上出现
- * （`RunTimeTicks` 只在 `item is Series` 时赋值，电影时长来自 ffprobe）。
+ * （`ItemUpdateController` 只取 `Taglines.FirstOrDefault()`），时长和播放顺序只在剧集上出现
+ * （`RunTimeTicks` 只对 `Series` 赋值，`DisplayOrder` 只对 `IHasDisplayOrder` 赋值）。
  */
 data class MetadataDraft(
     val name: String,
@@ -116,6 +116,8 @@ data class MetadataDraft(
     val tagline: String,
     val premiereDate: String,
     val endDate: String,
+    /** 剧集的剧集排序方式（服务端 DisplayOrder），非剧集恒为空。 */
+    val displayOrder: String,
     val productionYear: String,
     val officialRating: String,
     val customRating: String,

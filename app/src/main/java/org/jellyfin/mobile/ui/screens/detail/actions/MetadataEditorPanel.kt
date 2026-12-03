@@ -8,12 +8,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -58,7 +63,7 @@ internal fun MetadataEditorPanel(editor: MetadataEditor, itemName: String, onBac
         onBack = { if (dirty) confirmDiscard = true else onBack() },
         busy = state.saving,
         actions = {
-            // 保存放顶栏：十九个字段要滚到底才能保存，等于逼用户先滚一遍。
+            // 保存放顶栏：二十个字段要滚到底才能保存，等于逼用户先滚一遍。
             TextButton(
                 onClick = { draft?.let(editor::save) },
                 enabled = dirty && !state.saving,
@@ -149,6 +154,10 @@ private fun DatesSection(draft: MetadataDraft, series: Boolean, onChange: (Metad
             onValueChange = { onChange(draft.copy(endDate = it)) },
             labelRes = R.string.metadata_editor_end_date,
             clearLabelRes = R.string.metadata_editor_clear_end_date,
+        )
+        DisplayOrderField(
+            value = draft.displayOrder,
+            onValueChange = { onChange(draft.copy(displayOrder = it)) },
         )
     }
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -335,6 +344,67 @@ private fun DateField(value: String, onValueChange: (String) -> Unit, labelRes: 
     }
 }
 
+/**
+ * 播放顺序：决定服务端按播出、DVD、制作等哪套顺序排列剧集。
+ *
+ * 值保持服务端认识的英文常量，界面只负责翻译；服务端没设过时显示默认的播出顺序，
+ * 但不把默认值写进草稿——否则没动过的表单也会被判成"有修改"。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DisplayOrderField(value: String, onValueChange: (String) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    val current = SeriesDisplayOrder.entries.firstOrNull { it.value == value } ?: SeriesDisplayOrder.AIRED
+    ExposedDropdownMenuBox(
+        expanded = expanded,
+        onExpandedChange = { expanded = it },
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        OutlinedTextField(
+            value = stringResource(current.labelRes),
+            onValueChange = {},
+            readOnly = true,
+            singleLine = true,
+            label = { Text(stringResource(R.string.metadata_editor_display_order)) },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
+        )
+        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            SeriesDisplayOrder.entries.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(stringResource(option.labelRes)) },
+                    onClick = {
+                        expanded = false
+                        onValueChange(option.value)
+                    },
+                    trailingIcon = if (option == current) {
+                        { Icon(imageVector = Icons.Outlined.Check, contentDescription = null) }
+                    } else {
+                        null
+                    },
+                )
+            }
+        }
+    }
+}
+
+/** 剧集的播放顺序。值必须与服务端 / 官方客户端一致，否则顺序会悄悄退回默认的播出顺序。 */
+private enum class SeriesDisplayOrder(val value: String, val labelRes: Int) {
+    AIRED("Aired", R.string.metadata_editor_display_order_aired),
+    ORIGINAL_AIR_DATE("originalAirDate", R.string.metadata_editor_display_order_original_air_date),
+    ABSOLUTE("absolute", R.string.metadata_editor_display_order_absolute),
+    DVD("dvd", R.string.metadata_editor_display_order_dvd),
+    DIGITAL("digital", R.string.metadata_editor_display_order_digital),
+    STORY_ARC("storyArc", R.string.metadata_editor_display_order_story_arc),
+    PRODUCTION("production", R.string.metadata_editor_display_order_production),
+    TV("tv", R.string.metadata_editor_display_order_tv),
+    ALTERNATE("alternate", R.string.metadata_editor_display_order_alternate),
+    REGIONAL("regional", R.string.metadata_editor_display_order_regional),
+    ALTERNATE_DVD("altdvd", R.string.metadata_editor_display_order_alternate_dvd),
+}
+
 /** 锁定开关：防止「刷新元数据」把手工改过的字段冲掉，值得在表单里露出来。 */
 @Composable
 private fun LockRow(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
@@ -361,7 +431,7 @@ private fun LockRow(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
 /**
  * 未保存就返回时的确认。
  *
- * 不直接放行：这套表单有十九个字段，误触返回键重填一遍的代价太大；也不拦着不让走，
+ * 不直接放行：这套表单有二十个字段，误触返回键重填一遍的代价太大；也不拦着不让走，
  * 用户明确点了"放弃"就是真的不要了。
  */
 @Composable

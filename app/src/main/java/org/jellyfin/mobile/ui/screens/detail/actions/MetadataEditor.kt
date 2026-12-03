@@ -91,6 +91,7 @@ internal fun BaseItemDto.toDraft(): MetadataDraft = MetadataDraft(
     tagline = taglines.orEmpty().firstOrNull().orEmpty(),
     premiereDate = premiereDate?.toLocalDate()?.format(DATE_FORMAT).orEmpty(),
     endDate = endDate?.toLocalDate()?.format(DATE_FORMAT).orEmpty(),
+    displayOrder = displayOrder.orEmpty(),
     productionYear = productionYear?.toString().orEmpty(),
     officialRating = officialRating.orEmpty(),
     customRating = customRating.orEmpty(),
@@ -113,6 +114,7 @@ internal fun BaseItemDto.toDraft(): MetadataDraft = MetadataDraft(
  * - 宣传语整包只取 `Taglines.FirstOrDefault()`，所以只能传一条；
  * - `RunTimeTicks` 只在 `item is Series` 时赋值，电影写回去会被忽略——非剧集一律保留原值，
  *   免得界面上给了个改不动的框；
+ * - `DisplayOrder` 只对 `IHasDisplayOrder`（剧集）生效，同样只在系列上写回；
  * - `Studios` 只取 `Name`，`Id` 被丢弃，所以新加的公司带空 Guid 就行。
  */
 internal fun MetadataDraft.applyTo(dto: BaseItemDto): BaseItemDto {
@@ -127,6 +129,7 @@ internal fun MetadataDraft.applyTo(dto: BaseItemDto): BaseItemDto {
         taglines = tagline.trim().ifBlank { null }?.let(::listOf),
         premiereDate = parseDate(premiereDate),
         endDate = if (isSeries) parseDate(endDate) else dto.endDate,
+        displayOrder = if (isSeries) displayOrder.trim().ifBlank { null } else dto.displayOrder,
         productionYear = productionYear.trim().toIntOrNull(),
         officialRating = officialRating.trim().ifBlank { null },
         customRating = customRating.trim().ifBlank { null },
