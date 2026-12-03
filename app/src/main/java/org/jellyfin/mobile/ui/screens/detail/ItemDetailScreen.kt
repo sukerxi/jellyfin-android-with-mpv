@@ -278,7 +278,21 @@ private fun DetailBody(
             // 卡片直接进来时，这里就是用户唯一能看到这一季有哪些集的地方。
             if (content.seasons.isNotEmpty() || content.episodes.isNotEmpty()) {
                 item(key = "episodes_title") {
-                    SectionTitle(text = stringResource(R.string.browse_episodes))
+                    // 标题必须带上当前季：单季的剧（库里只入库了「第二季」这种）季选择器
+                    // 被 SeasonRow 隐藏了，只写「剧集」的话，下面一排「第 1 集 / 第 2 集」
+                    // 根本看不出是第几季。多季时与上方 chip 的选中态一致，也不会说错。
+                    val selectedSeason = content.seasons.firstOrNull { it.id == content.selectedSeasonId }
+                    val seasonLabel = if (selectedSeason != null) {
+                        seasonTitle(selectedSeason).takeIf { it.isNotBlank() }
+                    } else {
+                        null
+                    }
+                    SectionTitle(
+                        text = listOfNotNull(
+                            stringResource(R.string.browse_episodes),
+                            seasonLabel,
+                        ).joinToString(" · "),
+                    )
                 }
                 items(items = content.episodes, key = { it.id }, contentType = { "episode" }) { episode ->
                     EpisodeRow(
@@ -720,12 +734,31 @@ private fun CollectionSection(
     }
 }
 
+/**
+ * 季的显示名。
+ *
+ * 服务端的季名不跟随 App 语言（中文界面里常出现 "Season 2"），有正片季号时一律用
+ * 本地化的「第 N 季」；特别篇（index 0）没有正片编号，只能用服务端给的名字。
+ * 季选择器和集列表标题共用这一处，避免两边一个写中文一个写英文。
+ */
+@Composable
+private fun seasonTitle(season: SeasonSummary): String {
+    val number = season.indexNumber
+    return if (number != null && number > 0) {
+        stringResource(R.string.browse_season_number, number)
+    } else {
+        season.name
+    }
+}
+
 @Composable
 private fun SeasonRow(
     seasons: List<SeasonSummary>,
     selectedSeasonId: UUID?,
     onSeasonSelected: (UUID) -> Unit,
 ) {
+    // 单季不画选择器：只有一个 chip 且点了没反应，看起来像坏掉的控件。
+    // 代价是季信息不能只靠这里 —— 集列表标题（「剧集 · 第 2 季」）必须写出来。
     if (seasons.size <= 1) return
     LazyRow(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
@@ -735,7 +768,7 @@ private fun SeasonRow(
             FilterChip(
                 selected = season.id == selectedSeasonId,
                 onClick = { onSeasonSelected(season.id) },
-                label = { Text(text = season.name) },
+                label = { Text(text = seasonTitle(season)) },
             )
         }
     }
