@@ -14,6 +14,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -37,7 +38,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -52,6 +52,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -60,11 +61,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -77,6 +82,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -98,7 +104,9 @@ import androidx.media3.ui.compose.state.rememberProgressStateWithTickInterval
 import io.github.peerless2012.ass.media.AssHandler
 import io.github.peerless2012.ass.media.widget.AssSubtitleView
 import java.util.UUID
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.max
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -184,6 +192,14 @@ private const val LOADING_INDICATOR_FADE_OUT_MS = 180
  * 等待本来就不该闪一个圈。
  */
 private const val LOADING_INDICATOR_ENTER_DELAY_MS = 120
+
+/**
+ * 居中加载圈转一整圈的时长（毫秒），与 M3 不确定态的 1333ms 保持一致。
+ *
+ * 角度不靠 `rememberInfiniteTransition` 累积，而是由帧时钟取模得到（见
+ * [rememberSpinPhase]），所以这个周期只决定转速，不决定「从哪一角度开始」。
+ */
+private const val LOADING_SPIN_PERIOD_MS = 1333L
 
 /** 控件层淡入 / 淡出时长（毫秒）：自动收起、点按收起、起播完成后的收起共用同一条过渡。 */
 private const val CONTROLS_FADE_IN_MS = 120
@@ -450,12 +466,26 @@ fun PlayerScreen(
     // 它还没落下去，圈会在画面恢复之后才冒出来。
     var gestureSeekCount by remember { mutableIntStateOf(0) }
     var seekGraceActive by remember { mutableStateOf(false) }
+    // 静默期里「真实等待」没出现（画面其实已经回来了），而滞回还挂着 showLoadingIndicator：
+    // 静默期一到，这行就会让圈凭空再冒一次 —— 「seek 之后圈闪一下」的另一半成因。记住
+    // 这次被按掉的事实，直到滞回窗口走完（showLoadingIndicator 落下去）为止都不许补显示。
+    // 真正的缓冲（waitingForPlayback 变真）不受它影响，照常显示。
+    var suppressedDuringGrace by remember { mutableStateOf(false) }
     LaunchedEffect(gestureSeekCount) {
         if (gestureSeekCount == 0) return@LaunchedEffect
         seekGraceActive = true
+        suppressedDuringGrace = false
         delay(SEEK_LOADING_GRACE_MS)
         seekGraceActive = false
     }
+    LaunchedEffect(seekGraceActive, waitingForPlayback, showLoadingIndicator) {
+        when {
+            !showLoadingIndicator -> suppressedDuringGrace = false
+            seekGraceActive && !waitingForPlayback -> suppressedDuringGrace = true
+        }
+    }
+    val loadingOverlayVisible = showLoadingIndicator &&
+        (waitingForPlayback || (!seekGraceActive && !suppressedDuringGrace))
 
     var loadingStage by remember { mutableStateOf(PlayerLoadingStage.ACTIVE) }
     LaunchedEffect(showLoadingIndicator, preparingPlayback, loadingAttempt) {
@@ -1360,8 +1390,9 @@ fun PlayerScreen(
         // 同样会让它与已改为整屏居中的播放键错开。文案与按钮都在屏幕中部，够不到系统栏。
         PlayerLoadingOverlay(
             // 静默期里只认真实的等待态：已经因为缓冲亮着圈的话不按掉（那会闪一次），
-            // 只是「刚松手、画面还在路上」这一小段不新增。
-            visible = showLoadingIndicator && (!seekGraceActive || waitingForPlayback),
+            // 只是「刚松手、画面还在路上」这一小段不新增；静默期结束后也不补显示
+            // （见 suppressedDuringGrace）。
+            visible = loadingOverlayVisible,
             // 传函数而不是 Boolean：手势拖动期间 seekIndicator 每个触摸事件都会变，在
             // PlayerScreen 顶层读它会把整屏（控件栏、面板、AndroidView 的 update lambda）
             // 按手势帧率一起重组；读取点留在浮层自己的作用域里（同 PlayerProgressSlot）。
@@ -1579,20 +1610,15 @@ private fun BoxScope.PlayerLoadingOverlay(
             modifier = Modifier.fillMaxSize(),
         ) {
             val indicatorColor = MaterialTheme.colorScheme.primary
-            // 转圈锚定在画面正中，说明文案与按钮在它下方展开。
-            // 如果把它们放进同一个居中的 Column，每多一行整列就被顶高一截（3s 的
-            // 文案一次、12s 的按钮再一次），画面中心的转圈反而在"加载"过程中不断上移，
-            // 与上一轮"起播不跳变"的目标相悖。
-            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                CircularProgressIndicator(
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .size(64.dp),
-                    color = indicatorColor,
-                    strokeWidth = 6.dp,
-                    trackColor = indicatorColor.copy(alpha = 0.24f),
-                    strokeCap = StrokeCap.Round,
-                )
+                // 转圈锚定在画面正中，说明文案与按钮在它下方展开。
+                // 如果把它们放进同一个居中的 Column，每多一行整列就被顶高一截（3s 的
+                // 文案一次、12s 的按钮再一次），画面中心的转圈反而在"加载"过程中不断上移，
+                // 与上一轮"起播不跳变"的目标相悖。
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                    PlayerLoadingSpinner(
+                        color = indicatorColor,
+                        modifier = Modifier.align(Alignment.Center),
+                    )
                 Column(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
@@ -1665,6 +1691,80 @@ private fun BoxScope.PlayerLoadingOverlay(
                 }
             }
         }
+    }
+}
+
+/**
+ * 居中加载圈的旋转相位（0f..1f，走满一圈回到 0f）。
+ *
+ * 相位是**帧时钟的纯函数**，不是挂在某个 Composable 上的 `rememberInfiniteTransition`。
+ * 这一点是「seek 之后圈重置一下」的根治点：mpv 在一次 seek 里给出的是
+ * SEEK(BUFFERING) → PLAYBACK_RESTART(READY) → paused-for-cache(BUFFERING) 这样的状态抖动，
+ * 滞回窗口（[LOADING_INDICATOR_HIDE_DELAY_MS]）一过，指示器就被 [AnimatedVisibility]
+ * 摘掉再重建 —— M3 的不确定态动画存在 Composable 自己的 remember 里，重建即从 0° 重新
+ * 开始，用户看到的就是转圈突然跳回起点。改成取模之后，转到哪一角度只取决于「现在是第几
+ * 毫秒」，与何时挂载无关，重建多少次都不会跳。
+ *
+ * 循环只在指示器挂载期间跑（不在屏幕上时整段不组合），不会在后台空转帧。
+ */
+@Composable
+private fun rememberSpinPhase(periodMs: Long): State<Float> {
+    val phase = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(periodMs) {
+        // 先在 Long 上取模再转 Float：帧时钟的纳秒值开机久了会到 1e12 量级，直接转 Float
+        // 只剩几十毫秒的精度，转起来会一格一格地跳。
+        val periodNanos = periodMs * 1_000_000L
+        while (true) {
+            withFrameNanos { now ->
+                phase.floatValue = (now % periodNanos).toFloat() / periodNanos.toFloat()
+            }
+        }
+    }
+    return phase
+}
+
+/**
+ * 居中加载圈：6dp 圆头描边 + 24% 底环，观感对齐 M3 的 `CircularProgressIndicator`。
+ *
+ * 之所以不用 M3 那一个：它的旋转相位绑在自身的 Composable 生命周期上，被销毁重建就会从
+ * 0° 重启（见 [rememberSpinPhase]）。这里自己画，相位来自帧时钟，任何时候接手都是连续的。
+ */
+@Composable
+private fun PlayerLoadingSpinner(
+    color: Color,
+    modifier: Modifier = Modifier,
+    diameter: Dp = 64.dp,
+    strokeWidth: Dp = 6.dp,
+) {
+    val phase = rememberSpinPhase(LOADING_SPIN_PERIOD_MS)
+    Canvas(modifier = modifier.size(diameter)) {
+        val stroke = strokeWidth.toPx()
+        val arcSize = Size(size.width - stroke, size.height - stroke)
+        val topLeft = Offset(stroke / 2f, stroke / 2f)
+        val style = Stroke(width = stroke, cap = StrokeCap.Round)
+        // 底环：亮画面上也看得出圈在哪（与原先 trackColor = 24% alpha 一致）。
+        drawArc(
+            color = color.copy(alpha = 0.24f),
+            startAngle = 0f,
+            sweepAngle = 360f,
+            useCenter = false,
+            topLeft = topLeft,
+            size = arcSize,
+            style = style,
+        )
+        // 弧长在一个周期里按余弦在 ~29°..~259° 之间涨落，旋转角线性走满一圈 —— 与 M3
+        // 关键帧的观感接近，但相位连续。
+        val p = phase.value
+        val sweep = 360f * (0.4f - 0.32f * cos(2f * PI.toFloat() * p))
+        drawArc(
+            color = color,
+            startAngle = -90f + p * 360f,
+            sweepAngle = sweep,
+            useCenter = false,
+            topLeft = topLeft,
+            size = arcSize,
+            style = style,
+        )
     }
 }
 
