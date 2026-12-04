@@ -27,6 +27,7 @@ import org.jellyfin.mobile.player.mediasegments.toMediaSegmentActionsString
 import org.jellyfin.mobile.preferences.appPreferencesDataStore
 import org.jellyfin.mobile.settings.ExternalPlayerPackage
 import org.jellyfin.mobile.settings.HomeLayout
+import org.jellyfin.mobile.settings.PlayerControlsLayout
 import org.jellyfin.mobile.settings.VideoPlayerType
 import org.jellyfin.mobile.utils.Constants
 import org.jellyfin.sdk.model.api.MediaSegmentType
@@ -274,6 +275,19 @@ class AppPreferences(context: Context) {
     val controlsTimeoutFlow: Flow<Int> =
         preferenceFlow(KEY_CONTROLS_TIMEOUT, Constants.DEFAULT_CONTROLS_TIMEOUT_MS)
 
+    /**
+     * 播放控件布局（经典 / 精简）。
+     *
+     * 默认经典：新布局先作为可选项，验证稳定后再考虑翻转默认。存枚举 key 而不是序号，
+     * 以后在中间插入新布局不会让已落盘的取值错位。
+     */
+    var playerControlsLayout: PlayerControlsLayout
+        get() = PlayerControlsLayout.fromKey(snapshot[KEY_PLAYER_CONTROLS_LAYOUT])
+        set(value) = persistValue(KEY_PLAYER_CONTROLS_LAYOUT, value.key)
+    val playerControlsLayoutFlow: Flow<PlayerControlsLayout> =
+        preferenceFlow(KEY_PLAYER_CONTROLS_LAYOUT, PlayerControlsLayout.CLASSIC.key)
+            .map { PlayerControlsLayout.fromKey(it) }
+
     var exoPlayerDirectPlayAss: Boolean
         get() = snapshot[KEY_EXOPLAYER_DIRECT_PLAY_ASS] ?: false
         set(value) = persistValue(KEY_EXOPLAYER_DIRECT_PLAY_ASS, value)
@@ -419,6 +433,8 @@ class AppPreferences(context: Context) {
             booleanPreferencesKey(Constants.PREF_EXOPLAYER_DOUBLE_TAP_PAUSE)
         private val KEY_CONTROLS_TIMEOUT =
             intPreferencesKey(Constants.PREF_CONTROLS_TIMEOUT)
+        private val KEY_PLAYER_CONTROLS_LAYOUT =
+            stringPreferencesKey(Constants.PREF_PLAYER_CONTROLS_LAYOUT)
         private val KEY_EXOPLAYER_DIRECT_PLAY_ASS =
             booleanPreferencesKey(Constants.PREF_EXOPLAYER_DIRECT_PLAY_ASS)
         private val KEY_EXOPLAYER_NETWORK_BUFFER =

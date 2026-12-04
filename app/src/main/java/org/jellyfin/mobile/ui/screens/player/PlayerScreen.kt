@@ -320,6 +320,9 @@ fun PlayerScreen(
     // 自动隐藏时长由用户决定（3s / 5s / 10s / 永不），不再写死。
     val controlsTimeoutMs by appPreferences.controlsTimeoutFlow
         .collectAsState(initial = appPreferences.controlsTimeoutMs)
+    // 控件布局（经典 / 精简）：低频，只在设置里切换时变化。
+    val playerControlsLayout by appPreferences.playerControlsLayoutFlow
+        .collectAsState(initial = appPreferences.playerControlsLayout)
     var locked by remember { mutableStateOf(false) }
     /**
      * 播放失败的落地状态。非 null 时播放器停在原位显示错误卡片，而不是
@@ -1306,6 +1309,10 @@ fun PlayerScreen(
                     // 与下面 onToggleFullscreen 的判定保持一致：横屏（或未知）视频走转屏，
                     // 竖屏视频才是沉浸式切换。
                     rotatesOnFullscreen = videoStream == null || videoStream.isLandscape,
+                    layout = playerControlsLayout,
+                    // 精简布局按真实屏幕方向分两套底排，不能用 isFullscreen：竖屏视频点
+                    // 「全屏」走沉浸式，屏幕仍是竖屏（见 PlayerControlsState.isLandscapeConfiguration）。
+                    isLandscapeConfiguration = isLandscapeConfiguration,
                     // 加载等待期间中央那排按钮让位给转圈（见 PlayerControlsState.loading）。
                     loading = showLoadingIndicator,
                 ),

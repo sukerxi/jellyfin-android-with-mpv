@@ -221,6 +221,24 @@ fun DecoderMenu(
 }
 
 /**
+ * 精简布局（竖屏）下「更多」菜单顶部的播放操作分组。
+ *
+ * 竖屏底排只留播放 / 下一集 / 选集 / 音轨 / 字幕 / 转屏，倍速与章节跳转因此收进这里；
+ * 横屏底排已经放得下这些入口，菜单不再重复列出 —— 传 null 就是「当前布局不需要这个分组」。
+ *
+ * 「选集」不放这里：竖屏底排已经常驻（见 CompactBottomBar），菜单再列一次就成了两个入口。
+ */
+data class MoreMenuPlaybackGroup(
+    /** 当前倍速的显示文案（`1.5x`），与「清晰度 · 自动」同一种写法。 */
+    val speedLabel: String,
+    /** 影片有章节时才列出上一章 / 下一章。 */
+    val chaptersAvailable: Boolean,
+    val onOpenSpeed: () -> Unit,
+    val onPreviousChapter: () -> Unit,
+    val onNextChapter: () -> Unit,
+)
+
+/**
  * 底栏「更多」菜单。
  *
  * 底栏只保留高频入口，其余操作收在这里；分级项会把**当前值**写进标题
@@ -231,6 +249,7 @@ fun DecoderMenu(
  * @param decoderLabel 当前解码器
  * @param playbackStatusLabel 播放方式标记（转码 / 直接播放 / 直接串流）；null 时标题保持原文案
  * @param compareAvailable 是否展示同帧对比入口（仅 mpv + 用户未关闭）
+ * @param playbackGroup 精简布局竖屏收进来的播放操作；null 时这一组不出现
  */
 @Composable
 fun MoreMenu(
@@ -245,6 +264,7 @@ fun MoreMenu(
     onShowCompare: () -> Unit,
     onLockScreen: () -> Unit,
     onDismiss: () -> Unit,
+    playbackGroup: MoreMenuPlaybackGroup? = null,
     modifier: Modifier = Modifier,
     offset: DpOffset = DpOffset.Zero,
 ) {
@@ -254,6 +274,37 @@ fun MoreMenu(
         modifier = modifier.widthIn(min = 200.dp),
         offset = offset,
     ) {
+        if (playbackGroup != null) {
+            MoreMenuItem(
+                iconRes = R.drawable.ic_slow_motion_video_white_24dp,
+                label = stringResource(
+                    R.string.playback_menu_item_with_value,
+                    stringResource(R.string.playback_speed),
+                    playbackGroup.speedLabel,
+                ),
+                // 与清晰度/解码器同一种写法：直接切到子菜单（expanded 从 MORE 变成 SPEED）
+                onClick = playbackGroup.onOpenSpeed,
+            )
+            if (playbackGroup.chaptersAvailable) {
+                MoreMenuItem(
+                    iconRes = R.drawable.ic_skip_previous_chapter_black_32dp,
+                    label = stringResource(R.string.playback_previous_chapter),
+                    onClick = {
+                        onDismiss()
+                        playbackGroup.onPreviousChapter()
+                    },
+                )
+                MoreMenuItem(
+                    iconRes = R.drawable.ic_skip_next_chapter_black_32dp,
+                    label = stringResource(R.string.playback_next_chapter),
+                    onClick = {
+                        onDismiss()
+                        playbackGroup.onNextChapter()
+                    },
+                )
+            }
+            HorizontalDivider()
+        }
         if (qualityLabel != null) {
             MoreMenuItem(
                 iconRes = R.drawable.ic_settings_white_24dp,

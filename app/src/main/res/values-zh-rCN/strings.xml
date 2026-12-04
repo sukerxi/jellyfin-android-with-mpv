@@ -234,6 +234,12 @@
     <string name="controls_timeout_default">5 秒</string>
     <string name="controls_timeout_long">10 秒</string>
     <string name="controls_timeout_never">永不隐藏</string>
+    <string name="pref_player_controls_layout">播放控件布局</string>
+    <string name="pref_player_controls_layout_summary">经典布局把播放控制排在画面正中；精简布局把它们移到左下角，其余收进右上角菜单</string>
+    <string name="player_controls_layout_classic">经典</string>
+    <string name="player_controls_layout_classic_description">上一集、播放暂停、下一集排在画面正中</string>
+    <string name="player_controls_layout_compact">精简</string>
+    <string name="player_controls_layout_compact_description">画面中部不放控件：播放与下一集在左下角，其余进右上角菜单</string>
     <string name="downloads_empty">暂无下载</string>
     <string name="downloads_empty_description">您可以下载电影和电视剧以便离线观看。在项目详情页面上寻找下载图标即可。</string>
     <plurals name="download_remove_title">
@@ -423,6 +429,7 @@
     <string name="playback_badge_speed">%1$s</string>
     <string name="playback_badge_software_decoder">软解</string>
     <string name="playback_badge_quality">%1$s</string>
+    <string name="playback_speed">播放速度</string>
     <string name="playback_speed_boost_active">%1$s · 快进中</string>
     <string name="playback_seek_forward_step">+%1$d秒</string>
     <string name="playback_seek_back_step">-%1$d秒</string>

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
@@ -60,6 +61,7 @@ import org.jellyfin.mobile.R
 import org.jellyfin.mobile.player.ui.ChapterMarkingState
 import org.jellyfin.mobile.player.ui.DecoderType
 import org.jellyfin.mobile.player.ui.TrickplayState
+import org.jellyfin.mobile.settings.PlayerControlsLayout
 
 /**
  * 阶段 5：播放器控件栏（替代 exo_player_control_view.xml 290 行布局与 media3 内置控制器）。
@@ -123,6 +125,19 @@ data class PlayerControlsState(
      * 否则同一个图标在两种视频上做两件事，用户无法预判。
      */
     val rotatesOnFullscreen: Boolean = false,
+    /**
+     * 控件布局：经典（画面正中一排播放控制）或精简（画面中部留空，播放控制落左下角）。
+     *
+     * 低频状态：只在设置里切换时变化。
+     */
+    val layout: PlayerControlsLayout = PlayerControlsLayout.CLASSIC,
+    /**
+     * 当前是否横屏，**按屏幕方向判定，不是「全屏」状态**。
+     *
+     * 竖屏视频点「全屏」走的是沉浸式，屏幕仍是竖屏；若用 [isFullscreen] 判定会把竖屏视频
+     * 当成横屏，精简布局就会在窄竖屏上摆出横屏那套底排。
+     */
+    val isLandscapeConfiguration: Boolean = false,
     /**
      * 是否处于加载等待（起播前 / 缓冲中）。
      *
@@ -307,6 +322,9 @@ fun PlayerControls(
 
         // Center controls: previous / previous chapter / play-pause / next chapter / next
         //
+        // 只在经典布局下存在。精简布局把这一排整个撤掉：画面中部完全留空，播放暂停与下一集
+        // 改由底排最左侧承担（见 [CompactBottomBar]），章节跳转在竖屏收进右上角「更多」。
+        //
         // 这一排挂在**没有 padding 的顶层 Box** 上，不能放进上面的安全区 Box：加载转圈
         // 与视频画面都以整屏几何中心为基准，而横屏的 controlsPadding 只避单侧刘海、
         // 左右不对称，Alignment.Center 命中的会是「扣掉刘海后的安全区中心」，播放/暂停
@@ -316,55 +334,57 @@ fun PlayerControls(
         // 加载等待期间整排隐藏：加载指示器就画在正中，叠在一起等于让蓝圈绕着播放键转。
         // 用淡入淡出而不是 if：就绪那一帧整排按钮会凭空出现，与"起播不跳变"的观感相反。
         // 退出比进入快，让按钮先让位、转圈后消失，两段动画在时间上有重叠而不是硬切。
-        AnimatedVisibility(
-            visible = !state.loading,
-            enter = fadeIn(tween(120)),
-            exit = fadeOut(tween(60)),
-            modifier = Modifier.align(Alignment.Center),
-        ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
+        if (state.layout == PlayerControlsLayout.CLASSIC) {
+            AnimatedVisibility(
+                visible = !state.loading,
+                enter = fadeIn(tween(120)),
+                exit = fadeOut(tween(60)),
+                modifier = Modifier.align(Alignment.Center),
             ) {
-                PlayerIconButton(
-                    onClick = actions.onPrevious,
-                    iconRes = R.drawable.ic_skip_previous_black_32dp,
-                    contentDescription = stringResource(R.string.playback_previous),
-                    backdrop = true,
-                )
-                if (state.hasChapters) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     PlayerIconButton(
-                        onClick = actions.onPreviousChapter,
-                        iconRes = R.drawable.ic_skip_previous_chapter_black_32dp,
-                        contentDescription = stringResource(R.string.playback_previous_chapter),
+                        onClick = actions.onPrevious,
+                        iconRes = R.drawable.ic_skip_previous_black_32dp,
+                        contentDescription = stringResource(R.string.playback_previous),
+                        backdrop = true,
+                    )
+                    if (state.hasChapters) {
+                        PlayerIconButton(
+                            onClick = actions.onPreviousChapter,
+                            iconRes = R.drawable.ic_skip_previous_chapter_black_32dp,
+                            contentDescription = stringResource(R.string.playback_previous_chapter),
+                            backdrop = true,
+                        )
+                    }
+                    PlayerIconButton(
+                        onClick = actions.onTogglePlayPause,
+                        iconRes = if (state.isPlaying) R.drawable.ic_pause_black_42dp else R.drawable.ic_play_black_42dp,
+                        contentDescription = stringResource(
+                            if (state.isPlaying) R.string.playback_pause else R.string.playback_play,
+                        ),
+                        buttonSize = 66.dp,
+                        iconSize = 42.dp,
+                        backdrop = true,
+                    )
+                    if (state.hasChapters) {
+                        PlayerIconButton(
+                            onClick = actions.onNextChapter,
+                            iconRes = R.drawable.ic_skip_next_chapter_black_32dp,
+                            contentDescription = stringResource(R.string.playback_next_chapter),
+                            backdrop = true,
+                        )
+                    }
+                    PlayerIconButton(
+                        onClick = actions.onNext,
+                        iconRes = R.drawable.ic_skip_next_black_32dp,
+                        contentDescription = stringResource(R.string.playback_next),
+                        enabled = state.hasNext,
                         backdrop = true,
                     )
                 }
-                PlayerIconButton(
-                    onClick = actions.onTogglePlayPause,
-                    iconRes = if (state.isPlaying) R.drawable.ic_pause_black_42dp else R.drawable.ic_play_black_42dp,
-                    contentDescription = stringResource(
-                        if (state.isPlaying) R.string.playback_pause else R.string.playback_play,
-                    ),
-                    buttonSize = 66.dp,
-                    iconSize = 42.dp,
-                    backdrop = true,
-                )
-                if (state.hasChapters) {
-                    PlayerIconButton(
-                        onClick = actions.onNextChapter,
-                        iconRes = R.drawable.ic_skip_next_chapter_black_32dp,
-                        contentDescription = stringResource(R.string.playback_next_chapter),
-                        backdrop = true,
-                    )
-                }
-                PlayerIconButton(
-                    onClick = actions.onNext,
-                    iconRes = R.drawable.ic_skip_next_black_32dp,
-                    contentDescription = stringResource(R.string.playback_next),
-                    enabled = state.hasNext,
-                    backdrop = true,
-                )
             }
         }
     }
@@ -385,6 +405,22 @@ private fun TopBar(
 ) {
     val qualityLabel = menus.qualities.firstOrNull { it.selected }?.title
     val decoderLabel = menus.decoders.firstOrNull { it.selected }?.title
+    // 精简布局的竖屏：底排放不下倍速 / 章节，收进「更多」；横屏底排已有这些入口，
+    // 菜单不重复列出 —— 同一个功能出现两次会让人以为是两件不同的事。
+    // 「选集」两边都在底排，不进菜单。
+    val playbackGroup = if (
+        state.layout == PlayerControlsLayout.COMPACT && !state.isLandscapeConfiguration
+    ) {
+        MoreMenuPlaybackGroup(
+            speedLabel = formatSpeedLabel(menus.speeds.firstOrNull { it.selected }?.speed ?: 1f),
+            chaptersAvailable = state.hasChapters,
+            onOpenSpeed = { actions.onMenuExpand(PlayerMenuType.SPEED) },
+            onPreviousChapter = actions.onPreviousChapter,
+            onNextChapter = actions.onNextChapter,
+        )
+    } else {
+        null
+    }
     val menuWidth = 240.dp
     // 菜单右缘对齐按钮右缘（锚点浮在最右侧，向右展开会出屏）。
     val menuOffset = DpOffset(x = 48.dp - menuWidth, y = 4.dp)
@@ -425,6 +461,7 @@ private fun TopBar(
                 decoderLabel = decoderLabel,
                 playbackStatusLabel = state.playbackStatusLabel,
                 compareAvailable = state.mpvCompareEnabled,
+                playbackGroup = playbackGroup,
                 onOpenQuality = { actions.onMenuExpand(PlayerMenuType.QUALITY) },
                 onOpenDecoder = { actions.onMenuExpand(PlayerMenuType.DECODER) },
                 onShowInfo = actions.onShowInfo,
@@ -653,8 +690,25 @@ private fun BoxScope.ChapterMarkingsOverlay(markings: List<ChapterMarkingState>)
     }
 }
 
+/**
+ * 底排：按布局分派。经典布局的行为与外观原样保留（[ClassicBottomBar]），
+ * 精简布局见 [CompactBottomBar]。
+ */
 @Composable
 private fun BottomBar(
+    state: PlayerControlsState,
+    menus: PlayerMenusState,
+    actions: PlayerControlsActions,
+    modifier: Modifier = Modifier,
+) {
+    when (state.layout) {
+        PlayerControlsLayout.CLASSIC -> ClassicBottomBar(state, menus, actions, modifier)
+        PlayerControlsLayout.COMPACT -> CompactBottomBar(state, menus, actions, modifier)
+    }
+}
+
+@Composable
+private fun ClassicBottomBar(
     state: PlayerControlsState,
     menus: PlayerMenusState,
     actions: PlayerControlsActions,
@@ -733,35 +787,169 @@ private fun BottomBar(
             }
         }
         PlayerMenuAnchor(modifier = Modifier.weight(1f)) {
+            FullscreenButton(state = state, actions = actions, modifier = Modifier.fillMaxWidth())
+        }
+    }
+}
+
+/** 转屏 / 全屏按钮：两套底排共用同一份图标与文案判定。 */
+@Composable
+private fun FullscreenButton(
+    state: PlayerControlsState,
+    actions: PlayerControlsActions,
+    modifier: Modifier = Modifier,
+) {
+    PlayerIconButton(
+        onClick = actions.onToggleFullscreen,
+        // 横屏视频时这个按钮实际是「旋转设备」：竖屏→横屏、横屏→竖屏。
+        // 两个方向用**同一组**转屏图标（同一形状、方向相反），不掺全屏图标——
+        // 之前竖屏是转屏图标、横屏变成「退出全屏」，动作没变图标却换了家族，
+        // 看起来像换了个功能。图标内部已把内容缩到与其他底栏图标同一光学尺寸，
+        // 不会比旁边的按钮显大。
+        iconRes = when {
+            state.rotatesOnFullscreen -> if (state.isFullscreen) {
+                R.drawable.ic_rotate_to_portrait_white_24dp
+            } else {
+                R.drawable.ic_rotate_to_landscape_white_24dp
+            }
+            state.isFullscreen -> R.drawable.ic_fullscreen_exit_white_32dp
+            else -> R.drawable.ic_fullscreen_enter_white_32dp
+        },
+        // 横屏视频时这个按钮其实是「转屏」，描述如实说明动作，避免用户以为
+        // 点了会变成别的分辨率；竖屏视频才是真正的沉浸式切换。
+        contentDescription = stringResource(
+            when {
+                state.rotatesOnFullscreen && state.isFullscreen ->
+                    R.string.playback_rotate_portrait
+                state.rotatesOnFullscreen -> R.string.playback_rotate_fullscreen
+                state.isFullscreen -> R.string.playback_exit_fullscreen
+                else -> R.string.playback_fullscreen
+            },
+        ),
+        modifier = modifier,
+    )
+}
+
+/**
+ * 精简布局的底排：画面中部不留任何控件，播放控制落左下角。
+ *
+ * 竖屏 6 个入口（播放 / 下一集 / 音轨 / 字幕 / 选集 / 转屏），倍速与章节跳转收进右上角
+ * 「更多」；横屏宽度充裕，左侧再加上一章 / 下一章，右侧多一个倍速。
+ *
+ * 两组都用固定 48dp 宽 + 中间 Spacer 撑开，而不是整行 weight 等分：等分在平板横屏上会把
+ * 图标拉得相隔几百 dp；两组各自贴边时任何宽度下位置都稳定，也都保持 ≥48dp 的触控目标
+ * （竖屏 6×48=288dp、横屏最多 9×48=432dp，最窄的手机横屏也放得下）。
+ *
+ * 「下一集」在最后一集时保留位置只置灰：左组按钮位置不该随队列长度跳动。
+ */
+@Composable
+private fun CompactBottomBar(
+    state: PlayerControlsState,
+    menus: PlayerMenusState,
+    actions: PlayerControlsActions,
+    modifier: Modifier = Modifier,
+) {
+    val landscape = state.isLandscapeConfiguration
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // 左组：播放控制
+        PlayerIconButton(
+            onClick = actions.onTogglePlayPause,
+            iconRes = if (state.isPlaying) R.drawable.ic_pause_black_42dp else R.drawable.ic_play_black_42dp,
+            contentDescription = stringResource(
+                if (state.isPlaying) R.string.playback_pause else R.string.playback_play,
+            ),
+            // 主操作比旁边的入口略大；不垫圆底 —— 底排本来就在渐变压暗里。
+            iconSize = 28.dp,
+        )
+        PlayerIconButton(
+            onClick = actions.onNext,
+            iconRes = R.drawable.ic_skip_next_black_32dp,
+            contentDescription = stringResource(R.string.playback_next),
+            enabled = state.hasNext,
+        )
+        if (landscape && state.hasChapters) {
             PlayerIconButton(
-                onClick = actions.onToggleFullscreen,
-                // 横屏视频时这个按钮实际是「旋转设备」：竖屏→横屏、横屏→竖屏。
-                // 两个方向用**同一组**转屏图标（同一形状、方向相反），不掺全屏图标——
-                // 之前竖屏是转屏图标、横屏变成「退出全屏」，动作没变图标却换了家族，
-                // 看起来像换了个功能。图标内部已把内容缩到与其他底栏图标同一光学尺寸，
-                // 不会比旁边的按钮显大。
-                iconRes = when {
-                    state.rotatesOnFullscreen -> if (state.isFullscreen) {
-                        R.drawable.ic_rotate_to_portrait_white_24dp
-                    } else {
-                        R.drawable.ic_rotate_to_landscape_white_24dp
-                    }
-                    state.isFullscreen -> R.drawable.ic_fullscreen_exit_white_32dp
-                    else -> R.drawable.ic_fullscreen_enter_white_32dp
-                },
-                // 横屏视频时这个按钮其实是「转屏」，描述如实说明动作，避免用户以为
-                // 点了会变成别的分辨率；竖屏视频才是真正的沉浸式切换。
-                contentDescription = stringResource(
-                    when {
-                        state.rotatesOnFullscreen && state.isFullscreen ->
-                            R.string.playback_rotate_portrait
-                        state.rotatesOnFullscreen -> R.string.playback_rotate_fullscreen
-                        state.isFullscreen -> R.string.playback_exit_fullscreen
-                        else -> R.string.playback_fullscreen
-                    },
-                ),
-                modifier = Modifier.fillMaxWidth(),
+                onClick = actions.onPreviousChapter,
+                iconRes = R.drawable.ic_skip_previous_chapter_black_32dp,
+                contentDescription = stringResource(R.string.playback_previous_chapter),
             )
+            PlayerIconButton(
+                onClick = actions.onNextChapter,
+                iconRes = R.drawable.ic_skip_next_chapter_black_32dp,
+                contentDescription = stringResource(R.string.playback_next_chapter),
+            )
+        }
+
+        Spacer(modifier = Modifier.weight(1f))
+
+        // 右组：音轨、字幕（有字幕时）、倍速（仅横屏）、选集（有多集时）、转屏
+        PlayerMenuAnchor(modifier = Modifier.size(48.dp)) {
+            PlayerIconButton(
+                onClick = { actions.onMenuExpand(PlayerMenuType.AUDIO) },
+                iconRes = R.drawable.ic_music_note_white_24dp,
+                contentDescription = stringResource(R.string.playback_audio_streams),
+            )
+            AudioTracksMenu(
+                expanded = menus.expanded.value == PlayerMenuType.AUDIO,
+                items = menus.audioTracks,
+                onSelect = actions.onAudioTrackSelected,
+                onDismiss = { actions.onMenuExpand(null) },
+            )
+        }
+        if (state.subtitleCount > 0) {
+            PlayerMenuAnchor(modifier = Modifier.size(48.dp)) {
+                // 字幕按钮永远打开菜单（与经典布局一致）：只有一个字幕轨时「直接开关」、多轨时
+                // 「打开菜单」，同一个图标两种结果会让点之前无法预判。
+                PlayerIconButton(
+                    onClick = { actions.onMenuExpand(PlayerMenuType.SUBTITLES) },
+                    iconRes = if (state.subtitlesEnabled) {
+                        R.drawable.ic_subtitles_white_24dp
+                    } else {
+                        R.drawable.ic_subtitles_off_white_24dp
+                    },
+                    contentDescription = stringResource(R.string.playback_subtitles),
+                )
+                SubtitleTracksMenu(
+                    expanded = menus.expanded.value == PlayerMenuType.SUBTITLES,
+                    items = menus.subtitleTracks,
+                    onSelect = actions.onSubtitleTrackSelected,
+                    onDismiss = { actions.onMenuExpand(null) },
+                )
+            }
+        }
+        if (landscape) {
+            PlayerMenuAnchor(modifier = Modifier.size(48.dp)) {
+                PlayerIconButton(
+                    onClick = { actions.onMenuExpand(PlayerMenuType.SPEED) },
+                    iconRes = R.drawable.ic_slow_motion_video_white_24dp,
+                    contentDescription = stringResource(R.string.playback_speed),
+                )
+                SpeedMenu(
+                    expanded = menus.expanded.value == PlayerMenuType.SPEED,
+                    items = menus.speeds,
+                    onSelect = actions.onSpeedSelected,
+                    onDismiss = { actions.onMenuExpand(null) },
+                )
+            }
+        }
+        // 「选集」竖屏也留在底排：追剧时换集是高频操作，藏进右上角菜单要多点一次。
+        // 多集队列才显示（单集电影没有可换的集）。
+        if (state.queueSize > 1) {
+            PlayerMenuAnchor(modifier = Modifier.size(48.dp)) {
+                PlayerIconButton(
+                    onClick = actions.onShowEpisodes,
+                    iconRes = R.drawable.ic_playlist,
+                    contentDescription = stringResource(R.string.episode_picker_title),
+                )
+            }
+        }
+        PlayerMenuAnchor(modifier = Modifier.size(48.dp)) {
+            FullscreenButton(state = state, actions = actions)
         }
     }
 }

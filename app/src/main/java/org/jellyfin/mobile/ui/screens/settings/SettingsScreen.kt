@@ -68,6 +68,7 @@ import org.jellyfin.mobile.downloads.DownloadMethod
 import org.jellyfin.mobile.player.mpv.MpvConfigManager
 import org.jellyfin.mobile.settings.ExternalPlayerPackage
 import org.jellyfin.mobile.settings.HomeSection
+import org.jellyfin.mobile.settings.PlayerControlsLayout
 import org.jellyfin.mobile.settings.VideoPlayerType
 import org.jellyfin.mobile.update.UpdateCheckResult
 import org.jellyfin.mobile.update.UpdateChannel
@@ -120,6 +121,8 @@ fun SettingsScreen(
         .collectAsStateWithLifecycle(initialValue = appPreferences.exoPlayerDoubleTapPause)
     val controlsTimeout by appPreferences.controlsTimeoutFlow
         .collectAsStateWithLifecycle(initialValue = appPreferences.controlsTimeoutMs)
+    val playerControlsLayout by appPreferences.playerControlsLayoutFlow
+        .collectAsStateWithLifecycle(initialValue = appPreferences.playerControlsLayout)
     val directPlayAss by appPreferences.exoPlayerDirectPlayAssFlow
         .collectAsStateWithLifecycle(initialValue = appPreferences.exoPlayerDirectPlayAss)
     val networkBuffer by appPreferences.exoPlayerNetworkBufferFlow
@@ -366,6 +369,26 @@ fun SettingsScreen(
                                     items = controlsTimeoutOptions,
                                     selectedKey = controlsTimeout,
                                     onSelect = { appPreferences.controlsTimeoutMs = it },
+                                )
+                            },
+                        )
+                        // 「播放控件布局」：经典（画面正中一排播放控制）与精简（画面中部留空，
+                        // 播放/下一集落到底排最左，其余收进右上角菜单）两套，默认经典。
+                        SingleSelectPreferenceRow(
+                            title = stringResource(R.string.pref_player_controls_layout),
+                            summary = listOfNotNull(
+                                playerControlsLayoutOptions.find { it.key == playerControlsLayout }
+                                    ?.let { stringResource(it.titleRes) },
+                                stringResource(R.string.pref_player_controls_layout_summary),
+                            ).joinToString(" · "),
+                            items = playerControlsLayoutOptions,
+                            selectedKey = playerControlsLayout,
+                            onClick = {
+                                choiceDialog = ChoiceDialogState(
+                                    title = context.getString(R.string.pref_player_controls_layout),
+                                    items = playerControlsLayoutOptions,
+                                    selectedKey = playerControlsLayout,
+                                    onSelect = { appPreferences.playerControlsLayout = it },
                                 )
                             },
                         )
@@ -926,6 +949,19 @@ private val controlsTimeoutOptions = listOf(
     ChoiceItem(Constants.CONTROLS_TIMEOUT_DEFAULT, R.string.controls_timeout_default),
     ChoiceItem(Constants.CONTROLS_TIMEOUT_LONG, R.string.controls_timeout_long),
     ChoiceItem(Constants.CONTROLS_TIMEOUT_NEVER, R.string.controls_timeout_never),
+)
+
+private val playerControlsLayoutOptions = listOf(
+    ChoiceItem(
+        PlayerControlsLayout.CLASSIC,
+        R.string.player_controls_layout_classic,
+        R.string.player_controls_layout_classic_description,
+    ),
+    ChoiceItem(
+        PlayerControlsLayout.COMPACT,
+        R.string.player_controls_layout_compact,
+        R.string.player_controls_layout_compact_description,
+    ),
 )
 
 private val networkBufferOptions = listOf(
