@@ -195,6 +195,16 @@ private const val LOADING_HINT_DELAY_MS = 3_000L
 /** 加载指示器升级出「重试 / 退出」的二次延迟（毫秒，累计约 12s）。 */
 private const val LOADING_STUCK_DELAY_MS = 9_000L
 
+/**
+ * 手势 seek 松手后，居中加载圈的静默期（毫秒）。
+ *
+ * 卡片是松手就收的（见 `PlayerGestureHandler.settleCenterHud`），画面则要等播放器跳到
+ * 新位置并解出首帧——局域网实测 350ms 上下。这点空窗不值得一个 64dp 的圈：它出现在
+ * 一次刚结束的拖动之后，看起来就是「卡片没了、圈闪了一下」。超过静默期还没回来，
+ * 才说明这次 seek 真的变成了缓冲等待。
+ */
+private const val SEEK_LOADING_GRACE_MS = 450L
+
 /** 加载指示器的阶段：静默转圈 → 文案说明 → 兜底操作。 */
 private enum class PlayerLoadingStage { ACTIVE, SLOW, STUCK }
 
@@ -426,6 +436,25 @@ fun PlayerScreen(
             delay(LOADING_INDICATOR_HIDE_DELAY_MS)
             showLoadingIndicator = false
         }
+    }
+
+    // 手势 seek 松手后的一小段里不弹居中加载圈。
+    //
+    // 松手即收的手势卡片让开之后，画面还有 300–400ms 才回来（局域网实测 ≈350ms）。这段
+    // 空窗里弹一个 64dp 的圈，读起来就是「卡片刚收、圈又闪一下」，比它要解释的那点等待
+    // 更扎眼。静默期结束时再看一眼**真实**的等待态（waitingForPlayback，不带滞回）：
+    // 画面已经回来就整段略过；还在等，才说明这次 seek 真的变成了缓冲，交给加载态
+    // （它自带说明与重试）。
+    //
+    // 注意判据不能用 showLoadingIndicator：它比真实等待多挂 250ms（防抖），静默期结束时
+    // 它还没落下去，圈会在画面恢复之后才冒出来。
+    var gestureSeekCount by remember { mutableIntStateOf(0) }
+    var seekGraceActive by remember { mutableStateOf(false) }
+    LaunchedEffect(gestureSeekCount) {
+        if (gestureSeekCount == 0) return@LaunchedEffect
+        seekGraceActive = true
+        delay(SEEK_LOADING_GRACE_MS)
+        seekGraceActive = false
     }
 
     var loadingStage by remember { mutableStateOf(PlayerLoadingStage.ACTIVE) }
@@ -928,20 +957,16 @@ fun PlayerScreen(
         isLandscape = { isLandscapeOrientation() },
         isLocked = { locked },
         getPlayer = { viewModel.playerOrNull },
-        // 与加载圈共用同一个「还在等画面」的状态（含 250ms 滞回）：seek 之后卡片据此
-        // 留任到首帧，转圈画进卡片里。读的是状态委托，事件发生时取到的始终是最新值。
-        isWaitingForPlayback = { showLoadingIndicator },
-        // 卡片真正用来收尾的是播放器自己的「画面重新开始」序号（mpv 的 PLAYBACK_RESTART /
-        // ExoPlayer 的首帧渲染，都是 seek 后第一帧上屏）。上面那个状态带滞回，等它翻假时
-        // 头几帧已经被压住了。传 flow 而不是读值函数：播放器报出首帧时会直接唤醒等着的协程。
-        playbackResumeTick = viewModel.playbackResumeTick,
-        // 画面回来了：卡片当帧摘掉，加载态也在同一刻结束。否则 showLoadingIndicator 的
-        // 250ms 滞回会让 64dp 的大圈紧接着在恢复的画面上闪一下。
-        onSeekHudSettled = { showLoadingIndicator = false },
         onToggleControls = { toggleControls() },
         onPeekUnlockButton = { peekUnlockButton() },
         onTogglePlayPause = { viewModel.togglePlayPause() },
-        onSeekTo = { position -> viewModel.seekTo(position) },
+        onSeekTo = { position ->
+            // 只有手势 seek 走这里：先按一次「刚松手」的节拍，居中加载圈在接下来的一小段
+            // 里让位（见 SEEK_LOADING_GRACE_MS）。进度条拖动、双击跳转不在此列——那些
+            // 场景没有卡片要收，等待本来就该照常显示。
+            gestureSeekCount++
+            viewModel.seekTo(position)
+        },
         onFastForward = { viewModel.fastForward() },
         onRewind = { viewModel.rewind() },
         onPressSpeedUp = { pressing ->
@@ -1292,9 +1317,6 @@ fun PlayerScreen(
         // 指示器若留在控件层下面，会被上下渐变压暗、被中央按钮盖住。
         GestureIndicatorsOverlay(
             handler = gestureHandler,
-            // seek 之后卡片留任期间，转圈画在卡片底部（同一个状态、同一条时间线）；
-            // 在这里读 showLoadingIndicator 只随「开始/结束等待」变化，不会跟着手势帧率重组。
-            waitingForPlayback = showLoadingIndicator,
             modifier = Modifier
                 .matchParentSize()
                 .padding(playerViewPadding),
@@ -1337,7 +1359,9 @@ fun PlayerScreen(
         // 头几帧侧边导航栏 insets 左右不对称会把转圈一起推偏；竖屏时 top/bottom 不对称
         // 同样会让它与已改为整屏居中的播放键错开。文案与按钮都在屏幕中部，够不到系统栏。
         PlayerLoadingOverlay(
-            visible = showLoadingIndicator,
+            // 静默期里只认真实的等待态：已经因为缓冲亮着圈的话不按掉（那会闪一次），
+            // 只是「刚松手、画面还在路上」这一小段不新增。
+            visible = showLoadingIndicator && (!seekGraceActive || waitingForPlayback),
             // 传函数而不是 Boolean：手势拖动期间 seekIndicator 每个触摸事件都会变，在
             // PlayerScreen 顶层读它会把整屏（控件栏、面板、AndroidView 的 update lambda）
             // 按手势帧率一起重组；读取点留在浮层自己的作用域里（同 PlayerProgressSlot）。
@@ -1528,9 +1552,9 @@ fun PlayerScreen(
  * [seekHudVisible] 因此以函数形式传入，读取发生在这一层自己的作用域里；不可见时根本
  * 不调用它，也就不会订阅这条状态。同类处理见 [PlayerProgressSlot]。
  *
- * @param seekHudVisible 手势 seek 的 HUD 卡片是否还开着。开着时它已经在自己底部画了
- *   转圈（见 GestureIndicators），这里让位：否则 64dp 的圈会正好压在时间框上，卡片
- *   一收又像「重新冒出来」一样留在原地。交接由入场静默期错开，两个圈不同屏。
+ * @param seekHudVisible 手势 seek 的 HUD 卡片是否还开着（只在拖动期间为真）。开着时
+ *   画面中央已被那块卡片占住，64dp 的圈再压上去会叠成一团；这里让位，等卡片淡出之后
+ *   再按自己的节奏出现（入场另有静默期，见 LOADING_INDICATOR_ENTER_DELAY_MS）。
  */
 @Composable
 private fun BoxScope.PlayerLoadingOverlay(

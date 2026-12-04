@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,7 +40,6 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import org.jellyfin.mobile.R
 import org.jellyfin.mobile.app.AppPreferences
@@ -140,31 +138,6 @@ private fun GestureHarnessContent(player: ExoPlayer, window: Window) {
     // 播放器与手势层共用同一个尺寸：手势的左右分区、边缘排除带都按它算。
     var surfaceSize by remember { mutableStateOf(IntSize.Zero) }
 
-    // 缓冲态：seek 之后卡片要不要留任、转圈画在卡片里，都取决于它（与真实播放页同一条语义）。
-    // 这里直接跟播放器状态，不做滞回——实验页要看到的就是状态本身。
-    var buffering by remember { mutableStateOf(false) }
-    // 画面重新开始的序号：与真实播放页同一条语义（见 PlayerViewModel.playbackResumeTick），
-    // 卡片据此在 seek 出首帧的那一帧让开。flow 与播放器实例无关，重建播放器不影响等待方。
-    val resumeTick = remember { MutableStateFlow(0L) }
-    DisposableEffect(player) {
-        val listener = object : Player.Listener {
-            override fun onPlaybackStateChanged(playbackState: Int) {
-                buffering = playbackState == Player.STATE_BUFFERING
-            }
-
-            // 与真实播放页同一条语义：首帧渲染才算「画面回来了」（见 PlayerViewModel）。
-            // 打时间戳是为了把「seek 下达 → 首帧上屏 → 卡片让开」三段对齐——位置跳变在
-            // seekTo() 里同步派发，它不是画面回来的时刻。
-            override fun onRenderedFirstFrame() {
-                Log.i(TAG, "renderedFirstFrame")
-                resumeTick.value++
-            }
-        }
-        player.addListener(listener)
-        buffering = player.playbackState == Player.STATE_BUFFERING
-        onDispose { player.removeListener(listener) }
-    }
-
     val exclusionSizeVerticalPx = with(density) {
         Constants.SWIPE_GESTURE_EXCLUSION_SIZE_VERTICAL.dp.roundToPx()
     }
@@ -182,11 +155,6 @@ private fun GestureHarnessContent(player: ExoPlayer, window: Window) {
         isLandscape = { configuration.orientation == Configuration.ORIENTATION_LANDSCAPE },
         isLocked = { false },
         getPlayer = { player },
-        // 与真实播放页同一条语义：seek 之后卡片要留到「首帧回来了」为止，
-        // 转圈就画在卡片里。本地文件几乎瞬间就绪，但留任逻辑本身能被走到。
-        isWaitingForPlayback = { buffering },
-        playbackResumeTick = resumeTick,
-        onSeekHudSettled = { buffering = false },
         onToggleControls = {},
         onPeekUnlockButton = {},
         onTogglePlayPause = {
@@ -235,7 +203,6 @@ private fun GestureHarnessContent(player: ExoPlayer, window: Window) {
 
         GestureIndicatorsOverlay(
             handler = handler,
-            waitingForPlayback = buffering,
             modifier = Modifier.matchParentSize(),
         )
 
@@ -261,7 +228,7 @@ private fun GestureHarnessContent(player: ExoPlayer, window: Window) {
         }
     }
     // HUD 可见性的**边沿**，而不是周期采样：seek 卡片的收尾只有几十毫秒，500ms 的采样
-    // 看不出它是「画面回来后当帧让开」还是「按 600ms 停留才走」。这条日志由快照写入触发，
+    // 看不出它到底是「松手当帧就让开」还是「又停了一段才走」。这条日志由快照写入触发，
     // 与重组同帧，能直接和上面 onSeekTo 的时间戳对上。
     LaunchedEffect(handler) {
         snapshotFlow { handler.seekIndicator != null || handler.indicator != null }
