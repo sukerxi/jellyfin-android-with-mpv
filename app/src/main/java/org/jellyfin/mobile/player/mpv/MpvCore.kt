@@ -267,7 +267,20 @@ class MpvCore private constructor(context: Application) : KoinComponent {
                 // them from the cache instead of blocking the UI thread on a synchronous
                 // mpv_get_property while mpv's core is busy (e.g. during initial load).
                 "time-pos" -> cachedTimePosMs = (value * 1000).toLong()
-                "demuxer-cache-time" -> cachedDemuxerCacheMs = (value * 1000).toLong()
+                "demuxer-cache-time" -> {
+                    val newMs = (value * 1000).toLong()
+                    // 预读缓存本身会随播放被消耗而缓慢前移，但一次「倒退好几秒」只可能是
+                    // 缓存被整体丢掉（内部 seek / 重新打开流）。这一行是排查「切后台回来
+                    // 缓冲条清零、重新下载」的关键证据，所以留在 debug 日志里。
+                    if (newMs + DEMUXER_CACHE_DROP_LOG_MS < cachedDemuxerCacheMs) {
+                        Timber.d(
+                            "demuxer cache dropped: %dms -> %dms",
+                            cachedDemuxerCacheMs,
+                            newMs,
+                        )
+                    }
+                    cachedDemuxerCacheMs = newMs
+                }
                 "speed" -> if (cachedSpeed != value) {
                     cachedSpeed = value
                     postEvent(MpvEvent.HotPropertyChanged)
@@ -356,6 +369,9 @@ class MpvCore private constructor(context: Application) : KoinComponent {
 
         /** mpv log level floor for release builds: hides the verbose lines carrying the URL. */
         private const val RELEASE_LOG_LEVEL = "info"
+
+        /** 预读缓存倒退超过这个幅度就当「被丢掉」记一行日志（正常的消费是逐秒前移）。 */
+        private const val DEMUXER_CACHE_DROP_LOG_MS = 3000L
 
         /**
          * Serial executor for every libmpv client call: the native initialization,

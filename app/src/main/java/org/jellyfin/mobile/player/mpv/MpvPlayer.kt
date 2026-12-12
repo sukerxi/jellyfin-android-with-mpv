@@ -1,6 +1,7 @@
 package org.jellyfin.mobile.player.mpv
 
 import android.app.Application
+import android.graphics.SurfaceTexture
 import android.os.Handler
 import android.os.Looper
 import android.view.Surface
@@ -527,23 +528,71 @@ class MpvPlayer(
         }
 
         override fun surfaceDestroyed(holder: SurfaceHolder) {
-            // The handler is called with the surface it is destroying; only drop the output if
-            // that is still the one mpv is using.
-            if (attachedSurface === holder.surface) detachSurface()
+            // The handler is called with the surface it is destroying; only react if that is
+            // still the one mpv is using.
+            if (attachedSurface === holder.surface) swapToPlaceholderOutput()
         }
+    }
+
+    /**
+     * 可见的 SurfaceView 没有 surface 时（切后台、窗口隐藏、进出小窗的过渡帧），交给 mpv 的
+     * 1x1 占位输出。
+     *
+     * 不能像从前那样直接把 surface 抽走（`vid=no` + detach）：mpv 一旦失去视频输出，唯一能
+     * 把它唤醒的动作是「重新选视频轨」，而重选会让 mpv 重建视频链并内部 seek 一次 —— 已经
+     * 下载好的预读缓存（demuxer 缓存最多 64MB）会被整段丢弃，回来时进度不变、缓冲条清零、
+     * 重新转圈重下。手机流量上这一下非常刺眼。
+     *
+     * 换上一块离屏 surface 顶住：mpv 的视频输出始终活着，真正的 surface 回来时只是换了个输出
+     * 目标，解码链路和缓存都不动。
+     */
+    private var placeholderSurface: Surface? = null
+    private var placeholderTexture: SurfaceTexture? = null
+
+    private fun placeholderOutput(): Surface = placeholderSurface ?: run {
+        val texture = SurfaceTexture(0).apply { setDefaultBufferSize(1, 1) }
+        placeholderTexture = texture
+        Surface(texture).also { placeholderSurface = it }
+    }
+
+    /** 把 mpv 的输出从即将销毁的 surface 换到占位输出上（不 detach，见 [placeholderOutput]）。 */
+    private fun swapToPlaceholderOutput() {
+        if (attachedSurface === placeholderSurface) return
+        val placeholder = placeholderOutput()
+        Timber.d("surface -> placeholder: pos=%dms cache=%dms", MpvCore.timePosMs, MpvCore.demuxerCacheMs)
+        attachedSurface = placeholder
+        MpvCore.attachSurface(placeholder)
+    }
+
+    /** 释放占位输出（播放器收尾时调用，否则 Surface/SurfaceTexture 留到 GC）。 */
+    private fun releasePlaceholderOutput() {
+        if (attachedSurface === placeholderSurface) attachedSurface = null
+        placeholderSurface?.release()
+        placeholderSurface = null
+        placeholderTexture?.release()
+        placeholderTexture = null
     }
 
     /** Hands [surface] to mpv. Repeated calls for the surface already attached are no-ops. */
     private fun attachSurface(surface: Surface?, surfaceView: SurfaceView?) {
         if (surface == null || attachedSurface === surface) return
-        // mpv holds a single video output: drop the previous one before replacing it.
-        if (attachedSurface != null) {
+        Timber.d(
+            "surface attach: pos=%dms cache=%dms (previous=%b)",
+            MpvCore.timePosMs,
+            MpvCore.demuxerCacheMs,
+            attachedSurface != null,
+        )
+        // mpv holds a single video output: drop the previous one before replacing it - except
+        // for the placeholder, which is swapped out instead of detached so that the transition
+        // back to the real surface never restarts the video chain (see [placeholderOutput]).
+        if (attachedSurface != null && attachedSurface !== placeholderSurface) {
             MpvCore.detachSurface()
             attachedSurface = null
         }
         attachedSurface = surface
         MpvCore.attachSurface(surface)
-        MpvCore.setProperty("vid", "auto")
+        // 这里刻意不写 `vid=auto`：视频轨从没被取消过（见 [placeholderOutput]），再选一次就会
+        // 触发上面说的重建视频链 + 内部 seek，把预读缓存整段丢掉。
         // Report the size on (re)attach instead of trusting the last surfaceChanged: that callback
         // is only guaranteed for size *changes*, and a stale android-surface-size changes the
         // aspect of the picture (mpv scales into the size it was told), it does not just blur it.
@@ -618,8 +667,17 @@ class MpvPlayer(
     /** Takes the current surface away from mpv, if there is one. */
     private fun detachSurface() {
         if (attachedSurface == null) return
+        Timber.d(
+            "surface detach: pos=%dms cache=%dms",
+            MpvCore.timePosMs,
+            MpvCore.demuxerCacheMs,
+        )
         attachedSurface = null
-        MpvCore.setProperty("vid", "no")
+        // 只把 native surface 交回系统，**不**动 `vid`。
+        // 设 `vid=no`（之后为恢复画面还得 `vid=auto`）是一次「取消视频轨 + 重新选轨」：mpv 会
+        // 为此重建视频链并内部 seek 到当前时间点，已经下载完的预读缓存（demuxer 缓存）被整段
+        // 丢弃，于是切后台 / 进小窗 / 灭屏回来都要重新下载，进度不变但缓冲条清零、重新转圈。
+        // 只在播放器真正收尾时才会走到这里，此时的播放链路本来就要结束了。
         MpvCore.detachSurface()
     }
 
@@ -723,7 +781,9 @@ class MpvPlayer(
             // output if that view is still the one mpv renders into.
             if (view == null || attachedSurfaceView === view) {
                 unregisterSurfaceHolder()
-                detachSurface()
+                // 播放器还活着，只是这个视图没了：换成占位输出，别把 mpv 的视频输出拆掉 ——
+                // 拆掉之后只能靠重选视频轨唤醒，预读缓存会整段丢（见 [placeholderOutput]）。
+                swapToPlaceholderOutput()
             }
         }
         pendingDetach = runnable
@@ -879,6 +939,7 @@ class MpvPlayer(
         mainHandler.removeCallbacks(commitSurfaceSize)
         unregisterSurfaceHolder()
         detachSurface()
+        releasePlaceholderOutput()
         MpvCore.unsubscribe(eventListener)
         MpvCore.command(arrayOf("stop"))
         return Futures.immediateFuture(null)
