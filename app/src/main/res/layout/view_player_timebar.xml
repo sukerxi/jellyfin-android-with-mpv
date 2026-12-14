@@ -1,14 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   阶段 5：Compose 控件栏中的 DefaultTimeBar。
-  属性与原 exo_player_control_view.xml 中的 exo_progress 完全一致（颜色改用显式品牌色，
-  不再依赖主题 ?attr/colorAccent），以保证进度条/trickplay 行为与外观零回归。
+
+  颜色与尺寸按播放器的「三层」读法重新排过：
+  - 已播：品牌青（最亮，唯一的彩色）；
+  - 缓冲：白色 20%（压在未播的 #333 上，只比轨道亮一档）。此前没写 buffered_color，
+    拿到的是 media3 的默认 #CCCCCC —— 缓冲段比已播段还扎眼，看起来像「进度已经走到
+    那里了」，用户分不清哪一截是已经下载好的；
+  - 未播：#333。
+
+  滑块 16dp / 拖动时 24dp：拖动放大是「手指抓住了它」的反馈，静止时不必占满一行高度。
 -->
 <androidx.media3.ui.DefaultTimeBar xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/player_time_bar"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
+    app:bar_height="4dp"
+    app:buffered_color="#33FFFFFF"
     app:played_color="@color/jellyfin_accent"
     app:scrubber_color="@color/jellyfin_accent"
     app:scrubber_dragged_size="24dp"

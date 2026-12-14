@@ -3,12 +3,17 @@ package org.jellyfin.mobile.ui.screens.player
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -42,11 +47,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
@@ -454,7 +461,16 @@ private fun TopBar(
                 .weight(1f)
                 .padding(start = 4.dp, end = 8.dp),
         )
-        PlayerMenuAnchor(modifier = Modifier.size(48.dp)) {
+        PlayerMenuAnchor(
+            modifier = Modifier.size(48.dp),
+            // 「更多」自己弹出的子菜单（清晰度/解码器）也从同一点展开，一并算作亮起。
+            highlight = rememberMenuOpenState(
+                menus.expanded,
+                PlayerMenuType.MORE,
+                PlayerMenuType.QUALITY,
+                PlayerMenuType.DECODER,
+            ),
+        ) {
             PlayerIconButton(
                 onClick = { actions.onMenuExpand(PlayerMenuType.MORE) },
                 iconRes = R.drawable.ic_more_vert_white_24dp,
@@ -519,7 +535,9 @@ private fun StatusSummary(menus: PlayerMenusState) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 14.dp, end = 14.dp, bottom = 2.dp),
+            // 与进度行的时间文本同一条左边线（进度行 padding 12dp）：角标比时间数字缩进
+            // 2dp 时，上下两行看起来像没对齐。
+            .padding(start = 12.dp, end = 12.dp, bottom = 3.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -528,11 +546,14 @@ private fun StatusSummary(menus: PlayerMenusState) {
                 text = label,
                 color = ControlsText,
                 fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
-                    .background(Color(0x99000000), RoundedCornerShape(4.dp))
-                    .padding(horizontal = 6.dp, vertical = 1.dp),
+                    // 60% 黑在深色画面上几乎看不出边界，换成 70% 并稍微放大圆角，
+                    // 让它在明亮画面上也读成一块「当前状态」而不是孤立的白字。
+                    .background(Color(0xB3000000), RoundedCornerShape(6.dp))
+                    .padding(horizontal = 7.dp, vertical = 2.dp),
             )
         }
     }
@@ -689,6 +710,8 @@ private fun BoxScope.ChapterMarkingsOverlay(markings: List<ChapterMarkingState>)
                     .size(width = markingWidth, height = 15.dp)
                     .background(
                         if (marking.watched) ChapterMarkingWatched else ChapterMarkingUnwatched,
+                        // 圆头：方角小竖条在圆角进度条上像一根刺，1dp 半径就够读成刻度。
+                        RoundedCornerShape(1.dp),
                     ),
             )
         }
@@ -730,10 +753,13 @@ private fun ClassicBottomBar(
             .padding(horizontal = 4.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        PlayerMenuAnchor(modifier = Modifier.weight(1f)) {
+        PlayerMenuAnchor(
+            modifier = Modifier.weight(1f),
+            highlight = rememberMenuOpenState(menus.expanded, PlayerMenuType.AUDIO),
+        ) {
             PlayerIconButton(
                 onClick = { actions.onMenuExpand(PlayerMenuType.AUDIO) },
-                iconRes = R.drawable.ic_music_note_white_24dp,
+                iconRes = R.drawable.ic_music_note_outline_white_24dp,
                 contentDescription = stringResource(R.string.playback_audio_streams),
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -745,7 +771,10 @@ private fun ClassicBottomBar(
             )
         }
         if (state.subtitleCount > 0) {
-            PlayerMenuAnchor(modifier = Modifier.weight(1f)) {
+            PlayerMenuAnchor(
+                modifier = Modifier.weight(1f),
+                highlight = rememberMenuOpenState(menus.expanded, PlayerMenuType.SUBTITLES),
+            ) {
                 PlayerIconButton(
                     // 字幕按钮永远打开菜单：只有一个字幕轨时「直接开关」、多轨时「打开菜单」，
                     // 同一个图标两种结果，点之前无法知道会发生什么。菜单第一项就是「无字幕」，
@@ -767,7 +796,10 @@ private fun ClassicBottomBar(
                 )
             }
         }
-        PlayerMenuAnchor(modifier = Modifier.weight(1f)) {
+        PlayerMenuAnchor(
+            modifier = Modifier.weight(1f),
+            highlight = rememberMenuOpenState(menus.expanded, PlayerMenuType.SPEED),
+        ) {
             PlayerIconButton(
                 onClick = { actions.onMenuExpand(PlayerMenuType.SPEED) },
                 iconRes = R.drawable.ic_slow_motion_video_white_24dp,
@@ -893,10 +925,13 @@ private fun CompactBottomBar(
         Spacer(modifier = Modifier.weight(1f))
 
         // 右组：音轨、字幕（有字幕时）、倍速（仅横屏）、选集（有多集时）、转屏
-        PlayerMenuAnchor(modifier = Modifier.size(48.dp)) {
+        PlayerMenuAnchor(
+            modifier = Modifier.size(48.dp),
+            highlight = rememberMenuOpenState(menus.expanded, PlayerMenuType.AUDIO),
+        ) {
             PlayerIconButton(
                 onClick = { actions.onMenuExpand(PlayerMenuType.AUDIO) },
-                iconRes = R.drawable.ic_music_note_white_24dp,
+                iconRes = R.drawable.ic_music_note_outline_white_24dp,
                 contentDescription = stringResource(R.string.playback_audio_streams),
             )
             AudioTracksMenu(
@@ -907,7 +942,10 @@ private fun CompactBottomBar(
             )
         }
         if (state.subtitleCount > 0) {
-            PlayerMenuAnchor(modifier = Modifier.size(48.dp)) {
+            PlayerMenuAnchor(
+                modifier = Modifier.size(48.dp),
+                highlight = rememberMenuOpenState(menus.expanded, PlayerMenuType.SUBTITLES),
+            ) {
                 // 字幕按钮永远打开菜单（与经典布局一致）：只有一个字幕轨时「直接开关」、多轨时
                 // 「打开菜单」，同一个图标两种结果会让点之前无法预判。
                 PlayerIconButton(
@@ -928,7 +966,10 @@ private fun CompactBottomBar(
             }
         }
         if (landscape) {
-            PlayerMenuAnchor(modifier = Modifier.size(48.dp)) {
+            PlayerMenuAnchor(
+                modifier = Modifier.size(48.dp),
+                highlight = rememberMenuOpenState(menus.expanded, PlayerMenuType.SPEED),
+            ) {
                 PlayerIconButton(
                     onClick = { actions.onMenuExpand(PlayerMenuType.SPEED) },
                     iconRes = R.drawable.ic_slow_motion_video_white_24dp,
@@ -978,14 +1019,37 @@ private fun PlayerIconButton(
      */
     backdrop: Boolean = false,
 ) {
+    // 按下时轻微缩小，抬手弹回。
+    //
+    // 控件层压在视频上，ripple 是白色的 12% 水波，在亮画面上几乎看不见 —— 点下去像
+    // 「没有反应」。一层 0.9 的缩放与圆底一起收缩，按感立刻扎实；弹簧回弹而不是线性
+    // 复位，短按也不会显得生硬。禁用态不缩：那一档本来就没有可执行的动作。
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.9f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "playerIconPress",
+    )
     Box(
         modifier = modifier.size(buttonSize),
         contentAlignment = Alignment.Center,
     ) {
+        // 缩放只挂在**绘制内容**（图标与圆底）上，触控目标始终是 48dp：
+        // 手指按在边缘时，若命中区域跟着缩小，一次轻微的移动就会让按压被判定为取消，
+        // 「按下 → 缩小 → 点击丢了」正是这类动效最容易引入的手感问题。
+        val pressLayer = Modifier.graphicsLayer {
+            scaleX = pressScale
+            scaleY = pressScale
+        }
         if (backdrop) {
             Box(
                 modifier = Modifier
                     .matchParentSize()
+                    .then(pressLayer)
                     .background(Color(0x40000000), CircleShape),
             )
         }
@@ -993,11 +1057,14 @@ private fun PlayerIconButton(
             onClick = onClick,
             modifier = Modifier.matchParentSize(),
             enabled = enabled,
+            interactionSource = interactionSource,
         ) {
             Icon(
                 painter = painterResource(iconRes),
                 contentDescription = contentDescription,
-                modifier = Modifier.size(iconSize),
+                modifier = Modifier
+                    .size(iconSize)
+                    .then(pressLayer),
                 // 禁用态置灰（Material 禁用内容透明度 0.38），与旧版 View isEnabled=false 时
                 // textColorPrimary ColorStateList 的 disabled 态一致
                 tint = if (enabled) ControlsText else ControlsText.copy(alpha = 0.38f),

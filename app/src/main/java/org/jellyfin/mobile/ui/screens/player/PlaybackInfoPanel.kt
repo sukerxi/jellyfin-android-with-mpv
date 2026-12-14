@@ -1,6 +1,5 @@
 package org.jellyfin.mobile.ui.screens.player
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -25,13 +24,13 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
@@ -62,13 +61,11 @@ import java.util.Locale
  * 沿用此前重构过的“只看有效轨道/紧凑卡片”规则：分组小节 + 标签/值行 + 元数据 chip 行。
  */
 
-private val CardBackground = Color(0xCC000000)
 private val TextPrimary = Color(0xF2FFFFFF)
 private val TextSubtitle = Color(0x80FFFFFF)
 private val ChipBackground = Color(0x1FFFFFFF)
 private val DividerColor = Color(0x14FFFFFF)
 private val AccentColor = Color(0xFF00A4DC)
-private val CardCornerRadius = 16.dp
 private val ChipCornerRadius = 6.dp
 
 /** 信息面板数据模型。 */
@@ -409,12 +406,9 @@ fun PlaybackInfoPanel(
                     onClick = onDismiss,
                 ),
         )
-        Surface(
-            color = CardBackground,
-            shape = RoundedCornerShape(CardCornerRadius),
-            // 与玻璃浮层同一道白色细边：面板同样是压在视频上的半透明卡片，
-            // 没有描边时边缘会随画面内容忽隐忽现。
-            border = BorderStroke(1.dp, PlayerGlassBorderColor),
+        Box(
+            // 与手势 HUD、选集面板同一套玻璃底 + 1dp 白边 + 20dp 圆角：面板是压在视频上的
+            // 浮层，不该读成另一套材质（原先是一块 80% 纯黑、16dp 圆角，和 HUD 并排看像两个组件）。
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .padding(
@@ -424,9 +418,12 @@ fun PlaybackInfoPanel(
                     bottom = PlayerBottomBarClearance,
                 )
                 .widthIn(max = 560.dp)
+                .playerGlass(PlayerPanelShape, shadowElevation = 12.dp)
                 // 卡片自己吞掉点击，否则点在卡片空白处会穿透到下面的关闭层。
                 // 用 pointerInput 而不是空 clickable：只想拦截事件，不想多出一个语义上的可点区域。
-                .pointerInput(Unit) { detectTapGestures { } },
+                .pointerInput(Unit) { detectTapGestures { } }
+                // 内容（复制按钮的 ripple）裁剪在圆角内，否则水波会从圆角外露出方角。
+                .clip(PlayerPanelShape),
         ) {
             Column(modifier = Modifier.padding(start = 20.dp, top = 16.dp, end = 16.dp, bottom = 16.dp)) {
                 // Header

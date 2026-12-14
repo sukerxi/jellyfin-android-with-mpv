@@ -1,8 +1,15 @@
 package org.jellyfin.mobile.ui.screens.player
 
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -10,7 +17,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.DpOffset
@@ -20,7 +33,17 @@ import org.jellyfin.mobile.player.ui.DecoderType
 
 /**
  * 阶段 5：替代原 5 个 android.widget.PopupMenu 的 Compose 下拉菜单。
+ *
+ * 外观统一走播放器的玻璃卡片语言（[PlayerPanelShape] + [PlayerGlassBorderColor]）：
+ * 默认的 M3 菜单是 4dp 圆角、纯 surface 色的方板，和旁边的信息面板（20dp、描边、
+ * 渐变底）放在一起像两个不同应用。菜单与面板都飘在视频上，材质应当一样。
  */
+
+/** 菜单与面板共用的 1dp 白边。 */
+private val PlayerMenuBorder = BorderStroke(1.dp, PlayerGlassBorderColor)
+
+/** 锚点高亮淡入淡出时长：与控件层淡入同一条节奏（120ms）。 */
+private const val PLAYER_MENU_HIGHLIGHT_MS = 120
 
 /** 当前展开的菜单类型。 */
 enum class PlayerMenuType {
@@ -69,15 +92,62 @@ data class DecoderItem(
 )
 
 /**
+ * 锚点高亮的派生状态：这些菜单类型里任意一个展开就算「亮」。
+ *
+ * 用派生状态而不是直接比较值，是为了让读取落在锚点内部——直接把
+ * `menus.expanded.value == X` 写在底排里，一次开合会让整条底排重组。
+ */
+@Composable
+internal fun rememberMenuOpenState(
+    expanded: State<PlayerMenuType?>,
+    vararg types: PlayerMenuType,
+): State<Boolean> {
+    val typesKey = types.toList()
+    return remember(expanded, typesKey) {
+        derivedStateOf { expanded.value in typesKey }
+    }
+}
+
+/**
  * 承载一个按钮与其下拉菜单的容器：菜单以按钮（Box）为锚点展开。
+ *
+ * [highlight] 非空时，锚点在菜单展开期间垫一层半透明圆底：底排一排图标都长一个样，
+ * 点开菜单后看不出是哪一个弹的，尤其在「更多」这类收拢入口上。派生状态由调用方给出，
+ * 读取 `.value` 的动作落在 [MenuAnchorHighlight] 里 —— 开关菜单只重组这一块，
+ * 不会顺着锚点把底排按钮全部重画。
  */
 @Composable
 fun PlayerMenuAnchor(
     modifier: Modifier = Modifier,
+    highlight: State<Boolean>? = null,
     content: @Composable () -> Unit,
 ) {
     Box(modifier = modifier) {
+        if (highlight != null) MenuAnchorHighlight(highlight)
         content()
+    }
+}
+
+/**
+ * 锚点展开态的圆底。40dp 而不是铺满格子：[PlayerMenuAnchor] 在经典底排里是 `weight(1f)`
+ * 的整格宽，铺满会把圆底拉成胶囊；固定尺寸在任何宽度下都是同一个圆。
+ */
+@Composable
+private fun BoxScope.MenuAnchorHighlight(visible: State<Boolean>) {
+    val lit by visible
+    // 直接切 alpha 会闪一下；120ms 与控件层淡入同一节奏，菜单弹出的同时圆底刚好落定。
+    val alpha by animateFloatAsState(
+        targetValue = if (lit) 1f else 0f,
+        animationSpec = tween(PLAYER_MENU_HIGHLIGHT_MS),
+        label = "menuAnchorHighlight",
+    )
+    if (alpha > 0.01f) {
+        Box(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .size(40.dp)
+                .background(Color.White.copy(alpha = 0.16f * alpha), CircleShape),
+        )
     }
 }
 
@@ -91,6 +161,11 @@ fun AudioTracksMenu(
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismiss,
+        shape = PlayerPanelShape,
+        containerColor = PlayerPanelColor,
+        border = PlayerMenuBorder,
+        tonalElevation = 0.dp,
+        shadowElevation = 12.dp,
     ) {
         items.forEach { item ->
             DropdownMenuItem(
@@ -117,6 +192,11 @@ fun SubtitleTracksMenu(
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismiss,
+        shape = PlayerPanelShape,
+        containerColor = PlayerPanelColor,
+        border = PlayerMenuBorder,
+        tonalElevation = 0.dp,
+        shadowElevation = 12.dp,
     ) {
         items.forEach { item ->
             DropdownMenuItem(
@@ -144,6 +224,11 @@ fun SpeedMenu(
         expanded = expanded,
         onDismissRequest = onDismiss,
         modifier = Modifier.widthIn(min = 120.dp),
+        shape = PlayerPanelShape,
+        containerColor = PlayerPanelColor,
+        border = PlayerMenuBorder,
+        tonalElevation = 0.dp,
+        shadowElevation = 12.dp,
     ) {
         items.forEach { item ->
             DropdownMenuItem(
@@ -174,6 +259,11 @@ fun QualityMenu(
         onDismissRequest = onDismiss,
         modifier = modifier.widthIn(min = 160.dp),
         offset = offset,
+        shape = PlayerPanelShape,
+        containerColor = PlayerPanelColor,
+        border = PlayerMenuBorder,
+        tonalElevation = 0.dp,
+        shadowElevation = 12.dp,
     ) {
         items.forEach { item ->
             DropdownMenuItem(
@@ -204,6 +294,11 @@ fun DecoderMenu(
         onDismissRequest = onDismiss,
         modifier = modifier,
         offset = offset,
+        shape = PlayerPanelShape,
+        containerColor = PlayerPanelColor,
+        border = PlayerMenuBorder,
+        tonalElevation = 0.dp,
+        shadowElevation = 12.dp,
     ) {
         items.forEach { item ->
             DropdownMenuItem(
@@ -273,6 +368,11 @@ fun MoreMenu(
         onDismissRequest = onDismiss,
         modifier = modifier.widthIn(min = 200.dp),
         offset = offset,
+        shape = PlayerPanelShape,
+        containerColor = PlayerPanelColor,
+        border = PlayerMenuBorder,
+        tonalElevation = 0.dp,
+        shadowElevation = 12.dp,
     ) {
         if (playbackGroup != null) {
             MoreMenuItem(

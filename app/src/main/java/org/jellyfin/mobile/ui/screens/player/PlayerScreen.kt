@@ -60,6 +60,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -1648,11 +1649,28 @@ private fun <T> LiveData<T>.observeAsState(): State<T?> {
  * 里读，重组范围只剩这里，实测开关延时从 200ms+ 降到一帧的量级。
  *
  * [content] 只在可见时被调用，因此不会为隐藏的面板做任何组合工作。
+ *
+ * 进场与控件层共用同一条淡入曲线：此前面板是硬切——一帧之内从没有变成整屏卡片，
+ * 而控件层是 120ms 淡入，两种节奏叠在一起像两次不同的操作。缩放只有 4%，且过渡结束
+ * 就回到 1.0，静态尺寸与命中区域完全不变；原点是右缘（面板都贴右侧展开），放大时
+ * 是从卡片根部推开，不是从屏幕正中弹出来。
  */
 @Composable
 private fun PanelSlot(
     visible: State<Boolean>,
     content: @Composable () -> Unit,
 ) {
-    if (visible.value) content()
+    AnimatedVisibility(
+        visible = visible.value,
+        enter = fadeIn(tween(CONTROLS_FADE_IN_MS)) +
+            scaleIn(
+                animationSpec = tween(CONTROLS_FADE_IN_MS),
+                initialScale = 0.96f,
+                transformOrigin = TransformOrigin(1f, 0f),
+            ),
+        exit = fadeOut(tween(CONTROLS_FADE_OUT_MS)),
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        content()
+    }
 }

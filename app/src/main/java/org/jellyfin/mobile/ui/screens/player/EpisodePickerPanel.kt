@@ -1,6 +1,5 @@
 package org.jellyfin.mobile.ui.screens.player
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,13 +29,13 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
@@ -62,14 +61,12 @@ import java.util.UUID
  * 相比原来的等宽数字宫格，列表能显示剧集标题，长标题也不会被 64dp 的格子裁掉。
  */
 
-private val CardBackground = Color(0xCC000000)
 private val AccentColor = Color(0xFF00A4DC)
 private val RowBackground = Color(0x1FFFFFFF)
 private val RowSelectedBackground = Color(0x3300A4DC)
 private val TextSelected = Color.White
 private val TextIdle = Color(0xE6FFFFFF)
 private val TextCount = Color(0x99FFFFFF)
-private val CardCornerRadius = 16.dp
 private val RowCornerRadius = 8.dp
 
 /** 竖排列表的宽度上限；竖屏时按可用宽度的 90% 收窄，避免贴边难触。 */
@@ -187,12 +184,8 @@ fun EpisodePickerPanel(
                     onClick = onDismiss,
                 ),
         )
-        Surface(
-            color = CardBackground,
-            shape = RoundedCornerShape(CardCornerRadius),
-            // 与玻璃浮层同一道白色细边：面板同样是压在视频上的半透明卡片，
-            // 没有描边时边缘会随画面内容忽隐忽现。
-            border = BorderStroke(1.dp, PlayerGlassBorderColor),
+        Box(
+            // 与信息面板、手势 HUD 同一套玻璃底 + 细边 + 20dp 圆角（见 PlayerPanelShape）。
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .padding(
@@ -206,9 +199,12 @@ fun EpisodePickerPanel(
                 .widthIn(max = PanelMaxWidth)
                 .fillMaxWidth(0.9f)
                 .fillMaxHeight()
+                .playerGlass(PlayerPanelShape, shadowElevation = 12.dp)
                 // 卡片自己吞掉点击，否则点在卡片空白处会穿透到下面的关闭层。
                 // 用 pointerInput 而不是空 clickable：只想拦截事件，不想多出一个语义上的可点区域。
-                .pointerInput(Unit) { detectTapGestures { } },
+                .pointerInput(Unit) { detectTapGestures { } }
+                // 行项的水波裁剪在圆角内。
+                .clip(PlayerPanelShape),
         ) {
             Column(modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 6.dp)) {
                 // Header

@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
@@ -42,12 +43,22 @@ internal val PlayerBottomBarClearance = 112.dp
  * 只用于小面积浮层卡片。`Modifier.shadow` 会让这一层脱离直接绘制、每帧走一次
  * RenderNode 阴影合成；套在面板这种小卡片上没有感知，但如果哪天被套到全屏容器上
  * （例如整个控件层），每帧的阴影重绘会直接把 16ms 预算吃掉。要全屏模糊/阴影请另开
- * 一个专门的修饰符，不要复用这个。
+ * 一个专门的修饰符，不要复用这个——传 `shadowElevation = 0.dp` 可以复用底色与描边、
+ * 不挂阴影（全屏面板就是这样做的）。
  */
 internal fun Modifier.playerGlass(
     shape: Shape,
     shadowElevation: Dp = 8.dp,
-): Modifier = this
-    .shadow(shadowElevation, shape, clip = false)
+): Modifier = (if (shadowElevation > 0.dp) shadow(shadowElevation, shape, clip = false) else this)
     .background(PlayerGlassBackground, shape)
     .border(1.dp, PlayerGlassBorderColor, shape)
+
+/**
+ * 面板（播放信息 / 选集 / 配置对比）统一的圆角。
+ *
+ * 与手势 HUD 的 20dp 同一曲率：面板是同一套浮层里最大的一块，用更小的圆角会显方。
+ */
+internal val PlayerPanelShape = RoundedCornerShape(20.dp)
+
+/** 面板底色（全屏面板不挂阴影时用；与 [PlayerGlassBackground] 的观感一致）。 */
+internal val PlayerPanelColor = Color(0xF20A0A0A)

@@ -2,6 +2,7 @@ package org.jellyfin.mobile.ui.screens.mpvcompare
 
 import android.content.res.Configuration
 import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -61,6 +62,9 @@ import org.jellyfin.mobile.player.mpv.bench.MpvBenchConfig
 import org.jellyfin.mobile.player.mpv.bench.MpvConfigCompareState
 import org.jellyfin.mobile.player.mpv.bench.PlaybackSceneCapture
 import org.jellyfin.mobile.ui.screens.player.ControlsScrim
+import org.jellyfin.mobile.ui.screens.player.PlayerGlassBorderColor
+import org.jellyfin.mobile.ui.screens.player.PlayerPanelColor
+import org.jellyfin.mobile.ui.screens.player.PlayerPanelShape
 import org.jellyfin.mobile.ui.screens.player.formatSeekOverlayTime
 
 /**
@@ -200,7 +204,11 @@ fun InPlayerCompareOverlay(
             .background(ControlsScrim),
     ) {
         Surface(
-            color = MaterialTheme.colorScheme.surface,
+            color = PlayerPanelColor,
+            // 与播放信息 / 选集面板同一套外形：20dp 圆角 + 1dp 白边。对比面板铺满整屏，
+            // 这一层不挂阴影（全屏阴影每帧走 RenderNode 合成，收益为零）。
+            shape = PlayerPanelShape,
+            border = BorderStroke(1.dp, PlayerGlassBorderColor),
             modifier = Modifier
                 .fillMaxSize()
                 .padding(
