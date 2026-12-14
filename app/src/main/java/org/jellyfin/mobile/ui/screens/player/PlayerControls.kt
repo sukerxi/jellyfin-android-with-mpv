@@ -139,11 +139,14 @@ data class PlayerControlsState(
      */
     val isLandscapeConfiguration: Boolean = false,
     /**
-     * 是否处于加载等待（起播前 / 缓冲中）。
+     * 是否压住画面中央那排按钮（加载等待中，或控件层本身正在收起）。
      *
-     * 为 true 时隐藏中央那排按钮：加载指示器就画在正中间，两者叠在一起时蓝色圆环会
+     * 等待为 true 时隐藏中央那排按钮：加载指示器就画在正中间，两者叠在一起时蓝色圆环会
      * 绕着播放键转，播放键还会在就绪的瞬间从「播放」变成「暂停」——看起来就像指示器
      * 突然跳了一下。让转圈独占画面中心，就绪后再把按钮淡回来。
+     *
+     * 起播完成会自动收起控件层，那一瞬间也保持隐藏：否则按钮会先淡入、再随整层淡出，
+     * 看起来就是「就绪时闪了一下按钮」。
      */
     val loading: Boolean = false,
 )
@@ -333,11 +336,13 @@ fun PlayerControls(
         //
         // 加载等待期间整排隐藏：加载指示器就画在正中，叠在一起等于让蓝圈绕着播放键转。
         // 用淡入淡出而不是 if：就绪那一帧整排按钮会凭空出现，与"起播不跳变"的观感相反。
-        // 退出比进入快，让按钮先让位、转圈后消失，两段动画在时间上有重叠而不是硬切。
+        //
+        // 交接按先后顺序走：转圈先退（140ms），按钮稍后再进（100ms 后开始、120ms 淡入），
+        // 两个直径相近的圆不在同一帧叠在一起；进入也不再是"准备一好就抢镜"。
         if (state.layout == PlayerControlsLayout.CLASSIC) {
             AnimatedVisibility(
                 visible = !state.loading,
-                enter = fadeIn(tween(120)),
+                enter = fadeIn(tween(120, delayMillis = 100)),
                 exit = fadeOut(tween(60)),
                 modifier = Modifier.align(Alignment.Center),
             ) {

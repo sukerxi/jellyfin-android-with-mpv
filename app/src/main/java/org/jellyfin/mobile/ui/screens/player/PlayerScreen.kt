@@ -14,13 +14,10 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -30,7 +27,6 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
@@ -52,7 +48,6 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -61,28 +56,18 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -104,9 +89,7 @@ import androidx.media3.ui.compose.state.rememberProgressStateWithTickInterval
 import io.github.peerless2012.ass.media.AssHandler
 import io.github.peerless2012.ass.media.widget.AssSubtitleView
 import java.util.UUID
-import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.cos
 import kotlin.math.max
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -161,68 +144,9 @@ private const val POSITION_TICK_INTERVAL_MS = 200L
 /** seek 后进度条保持目标位置的最长时间（毫秒）；超时后交还给播放器实时位置。 */
 private const val SEEK_UI_SETTLE_TIMEOUT_MS = 1000L
 
-/**
- * 加载指示器隐藏延迟（毫秒）。
- *
- * mpv 的状态机已按 ExoPlayer 语义修复（READY = 「现在就能播」，初始缓存填充期间保持
- * BUFFERING，见 MpvPlayer 的 FileLoaded 处理），正常情况下加载期间不再有状态抖动。
- * 这里保留一层滞回作为兜底：万一某条路径仍出现短暂的 READY 闪烁（如网络抖动导致
- * paused-for-cache 快速翻转），指示器保持挂载、旋转不中断——不确定态进度条一旦被
- * 销毁重建，旋转就会从 0° 重启，视觉上即是卡顿。
- *
- * 真正的连续性由「起播前 + 缓冲中」合成单条可见性状态保证（见 [PlayerScreen] 里
- * showLoadingIndicator 的注释），因此这里不需要长延迟；剩下的时间交给淡出动画，
- * 指示器不会在首帧上停留。
- */
-private const val LOADING_INDICATOR_HIDE_DELAY_MS = 250L
-
-/** 加载指示器淡入 / 淡出时长（毫秒）：入场要快，出场略慢，避免首帧上「啪」地消失。 */
-private const val LOADING_INDICATOR_FADE_IN_MS = 150
-private const val LOADING_INDICATOR_FADE_OUT_MS = 180
-
-/**
- * 居中加载圈入场前的静默期（毫秒）。
- *
- * 它解决的是「交接」那一下：手势 HUD 卡片退场要 170ms，如果大圈在卡片刚开始淡出的
- * 同一帧就淡入，两个直径差 3 倍、位置差半个卡片的圈会在屏幕上共存几十毫秒，看起来
- * 像卡片里又长出一个圈。延后 120ms 让卡片先走到接近透明，交接就读成「卡片收 → 加载
- * 接管」的先后关系。
- *
- * 顺带把「瞬间抖一下缓冲」「本地文件 seek 秒回」这类极短等待也挡在门外：不足 120ms 的
- * 等待本来就不该闪一个圈。
- */
-private const val LOADING_INDICATOR_ENTER_DELAY_MS = 120
-
-/**
- * 居中加载圈转一整圈的时长（毫秒），与 M3 不确定态的 1333ms 保持一致。
- *
- * 角度不靠 `rememberInfiniteTransition` 累积，而是由帧时钟取模得到（见
- * [rememberSpinPhase]），所以这个周期只决定转速，不决定「从哪一角度开始」。
- */
-private const val LOADING_SPIN_PERIOD_MS = 1333L
-
 /** 控件层淡入 / 淡出时长（毫秒）：自动收起、点按收起、起播完成后的收起共用同一条过渡。 */
 private const val CONTROLS_FADE_IN_MS = 120
 private const val CONTROLS_FADE_OUT_MS = 140
-
-/** 加载指示器补上说明文案的延迟（毫秒）：前几秒保持纯转圈，避免一闪而过的提示。 */
-private const val LOADING_HINT_DELAY_MS = 3_000L
-
-/** 加载指示器升级出「重试 / 退出」的二次延迟（毫秒，累计约 12s）。 */
-private const val LOADING_STUCK_DELAY_MS = 9_000L
-
-/**
- * 手势 seek 松手后，居中加载圈的静默期（毫秒）。
- *
- * 卡片是松手就收的（见 `PlayerGestureHandler.settleCenterHud`），画面则要等播放器跳到
- * 新位置并解出首帧——局域网实测 350ms 上下。这点空窗不值得一个 64dp 的圈：它出现在
- * 一次刚结束的拖动之后，看起来就是「卡片没了、圈闪了一下」。超过静默期还没回来，
- * 才说明这次 seek 真的变成了缓冲等待。
- */
-private const val SEEK_LOADING_GRACE_MS = 450L
-
-/** 加载指示器的阶段：静默转圈 → 文案说明 → 兜底操作。 */
-private enum class PlayerLoadingStage { ACTIVE, SLOW, STUCK }
 
 /**
  * 阶段 5：播放器界面（Compose 化）。
@@ -257,6 +181,18 @@ private data class AutoHideSignal(
     val interactionTick: Int,
 )
 
+/**
+ * 加载指示器的两个输入，[androidx.compose.runtime.derivedStateOf] 的输出。
+ *
+ * 单独成一个 data class 是为了让派生状态只在「准备中 / 等待中」真正翻转时才通知重组：
+ * mpv 在 seek、缓冲、起播末尾会把播放状态来回翻几次，若在组合期直接读 `playerState`，
+ * 这个上千行的屏幕（含视频 AndroidView 的 update lambda）每次翻转都要重组一遍。
+ */
+private data class PlaybackLoadingInputs(
+    val preparing: Boolean,
+    val waiting: Boolean,
+)
+
 @Composable
 fun PlayerScreen(
     onClose: () -> Unit,
@@ -282,8 +218,9 @@ fun PlayerScreen(
 
     // ViewModel state
     val player by viewModel.player.observeAsState()
-    val playerState by viewModel.playerState.observeAsState()
-    val mediaSource by viewModel.queueManager.currentMediaSource.observeAsState()
+    val playerStateState = viewModel.playerState.observeAsState()
+    val mediaSourceState = viewModel.queueManager.currentMediaSource.observeAsState()
+    val mediaSource by mediaSourceState
     val decoderType by viewModel.decoderType.observeAsState()
     val detectedDecoderType by viewModel.detectedDecoderType.observeAsState()
     val transcodeReasons by viewModel.transcodeReasons.observeAsState()
@@ -419,86 +356,46 @@ fun PlayerScreen(
     // keeps the closing paths idempotent.
     val playbackEnded = remember { mutableStateOf(false) }
 
-    // 加载指示器。三段时间线：
-    // - 起播前（还在向服务端要播放信息，mediaSource 仍为空）立刻显示：此前这段时间
-    //   只有一块黑屏，网络慢时用户完全不知道应用在做什么；
-    // - 缓冲态沿用滞回（见 LOADING_INDICATOR_HIDE_DELAY_MS），mpv 状态机按
-    //   ExoPlayer 语义修复后仍可能出现的 READY 闪烁不会让转圈反复重启；
-    // - 3s 后补一句说明，12s 仍未就绪给「重试 / 退出」——长时间卡在网络上时，
-    //   用户不必靠猜，也不用退出重进才能重来。
+    // 加载指示器的时间线（显示滞回 / seek 静默期 / 3s 文案 / 12s 兜底）已经整体搬到
+    // rememberPlayerLoadingUi（见 PlayerLoadingLayer.kt）。本屏只提供两个输入：
+    // 「是否还在向服务端要播放信息」与「是否在等播放器」。
     //
-    // 关键：可见性由**一条**状态驱动，把「起播前」「播放器还没就绪」「缓冲中」合成同一个
-    // 等待区间。之前几段各自驱动、最后 OR 起来，媒体源解析完成（preparingPlayback 立刻变假）
-    // 到播放器真正进入 BUFFERING 之间存在一段空档（播放器正在创建 / 处于 IDLE）：指示器被
-    // 销毁后马上重建，CircularProgressIndicator 的不确定态动画从 0° 重新开始——用户看到的
-    // 就是「转圈突然跳一下」。合成之后这条空档不存在，同一个指示器一路转到首帧。
-    val isBuffering = playerState == Player.STATE_BUFFERING
-    val preparingPlayback = mediaSource == null && playbackFailure == null &&
-        pendingMobileDataRequest == null && !closingSoon.value && !playbackEnded.value
-    val waitingForPlayback = playbackFailure == null &&
-        pendingMobileDataRequest == null &&
-        !closingSoon.value && !playbackEnded.value &&
-        (
-            mediaSource == null ||
-                isBuffering ||
-                playerState == null ||
-                playerState == Player.STATE_IDLE
+    // 输入用 derivedStateOf 计算：mpv 在 seek、缓冲、起播末尾会把播放状态来回翻几次，
+    // 直接在组合期读 playerState 会让这整个屏幕（含视频 AndroidView 的 update lambda）
+    // 跟着每一次翻转重组；派生值只在布尔值真正变化时才通知。
+    val loadingInputs by remember {
+        derivedStateOf {
+            val blocked = playbackFailureState.value != null ||
+                pendingMobileDataRequestState.value != null ||
+                closingSoon.value ||
+                playbackEnded.value
+            val source = mediaSourceState.value
+            val state = playerStateState.value
+            PlaybackLoadingInputs(
+                // 媒体源还没到手：这段时间会先向服务端要播放信息，画面只有黑色。
+                preparing = source == null && !blocked,
+                // 起播前（还没播放器 / 处于 IDLE）与缓冲中都算等待。合成一条状态后，
+                // 媒体源解析完成到播放器真正 BUFFERING 之间的空档不会让指示器销毁重建。
+                waiting = !blocked && (
+                    source == null ||
+                        state == null ||
+                        state == Player.STATE_BUFFERING ||
+                        state == Player.STATE_IDLE
+                    ),
             )
-
-    var showLoadingIndicator by remember { mutableStateOf(true) }
-    // 每次重试自增，让下面的计时序列从头开始
+        }
+    }
+    // 每次重试自增，让加载时间线从头开始。
     var loadingAttempt by remember { mutableIntStateOf(0) }
-    LaunchedEffect(waitingForPlayback, loadingAttempt) {
-        if (waitingForPlayback) {
-            showLoadingIndicator = true
-        } else {
-            delay(LOADING_INDICATOR_HIDE_DELAY_MS)
-            showLoadingIndicator = false
-        }
-    }
-
-    // 手势 seek 松手后的一小段里不弹居中加载圈。
-    //
-    // 松手即收的手势卡片让开之后，画面还有 300–400ms 才回来（局域网实测 ≈350ms）。这段
-    // 空窗里弹一个 64dp 的圈，读起来就是「卡片刚收、圈又闪一下」，比它要解释的那点等待
-    // 更扎眼。静默期结束时再看一眼**真实**的等待态（waitingForPlayback，不带滞回）：
-    // 画面已经回来就整段略过；还在等，才说明这次 seek 真的变成了缓冲，交给加载态
-    // （它自带说明与重试）。
-    //
-    // 注意判据不能用 showLoadingIndicator：它比真实等待多挂 250ms（防抖），静默期结束时
-    // 它还没落下去，圈会在画面恢复之后才冒出来。
+    // 手势 seek 松手次数：每自增一次，居中加载圈让出一段静默期（见 PlayerLoadingLayer.kt）。
     var gestureSeekCount by remember { mutableIntStateOf(0) }
-    var seekGraceActive by remember { mutableStateOf(false) }
-    // 静默期里「真实等待」没出现（画面其实已经回来了），而滞回还挂着 showLoadingIndicator：
-    // 静默期一到，这行就会让圈凭空再冒一次 —— 「seek 之后圈闪一下」的另一半成因。记住
-    // 这次被按掉的事实，直到滞回窗口走完（showLoadingIndicator 落下去）为止都不许补显示。
-    // 真正的缓冲（waitingForPlayback 变真）不受它影响，照常显示。
-    var suppressedDuringGrace by remember { mutableStateOf(false) }
-    LaunchedEffect(gestureSeekCount) {
-        if (gestureSeekCount == 0) return@LaunchedEffect
-        seekGraceActive = true
-        suppressedDuringGrace = false
-        delay(SEEK_LOADING_GRACE_MS)
-        seekGraceActive = false
-    }
-    LaunchedEffect(seekGraceActive, waitingForPlayback, showLoadingIndicator) {
-        when {
-            !showLoadingIndicator -> suppressedDuringGrace = false
-            seekGraceActive && !waitingForPlayback -> suppressedDuringGrace = true
-        }
-    }
-    val loadingOverlayVisible = showLoadingIndicator &&
-        (waitingForPlayback || (!seekGraceActive && !suppressedDuringGrace))
-
-    var loadingStage by remember { mutableStateOf(PlayerLoadingStage.ACTIVE) }
-    LaunchedEffect(showLoadingIndicator, preparingPlayback, loadingAttempt) {
-        loadingStage = PlayerLoadingStage.ACTIVE
-        if (!showLoadingIndicator) return@LaunchedEffect
-        delay(LOADING_HINT_DELAY_MS)
-        loadingStage = PlayerLoadingStage.SLOW
-        delay(LOADING_STUCK_DELAY_MS)
-        loadingStage = PlayerLoadingStage.STUCK
-    }
+    val loadingUi = rememberPlayerLoadingUi(
+        waitingForPlayback = loadingInputs.waiting,
+        preparingPlayback = loadingInputs.preparing,
+        seekTick = gestureSeekCount,
+        attempt = loadingAttempt,
+    )
+    val showLoadingIndicator = loadingUi.waiting
 
     // 控件层的 actions 只在首次组合时创建（见下方 remember），内部的 closePlayer() 会
     // 捕获当次组合的 onClose 参数。onClose 来自调用方，可能随上级重组换实例，
@@ -995,8 +892,8 @@ fun PlayerScreen(
         onTogglePlayPause = { viewModel.togglePlayPause() },
         onSeekTo = { position ->
             // 只有手势 seek 走这里：先按一次「刚松手」的节拍，居中加载圈在接下来的一小段
-            // 里让位（见 SEEK_LOADING_GRACE_MS）。进度条拖动、双击跳转不在此列——那些
-            // 场景没有卡片要收，等待本来就该照常显示。
+            // 里让位（见 PlayerLoadingLayer.kt 的静默期）。进度条拖动、双击跳转不在此列——
+            // 那些场景没有卡片要收，等待本来就该照常显示。
             gestureSeekCount++
             viewModel.seekTo(position)
         },
@@ -1313,8 +1210,10 @@ fun PlayerScreen(
                     // 精简布局按真实屏幕方向分两套底排，不能用 isFullscreen：竖屏视频点
                     // 「全屏」走沉浸式，屏幕仍是竖屏（见 PlayerControlsState.isLandscapeConfiguration）。
                     isLandscapeConfiguration = isLandscapeConfiguration,
-                    // 加载等待期间中央那排按钮让位给转圈（见 PlayerControlsState.loading）。
-                    loading = showLoadingIndicator,
+                    // 加载等待期间中央那排按钮让位给转圈（见 PlayerControlsState.loading）；
+                    // 控件层正在收起时同样让位：起播完成会立刻自动收起控件，若那一瞬间
+                    // 中央按钮先淡入、再随整层淡出，看起来就是「就绪时闪了一下按钮」。
+                    loading = showLoadingIndicator || !controlsVisible,
                 ),
                 menus = PlayerMenusState(
                     // 传 State 本身：读取点下沉到真正显示菜单的 TopBar / BottomBar，
@@ -1375,37 +1274,17 @@ fun PlayerScreen(
             locked = locked,
         )
 
-        // Loading indicator - a Material3 spinner restyled to be thick enough to read at
-        // this size and deliberately polished: 6dp stroke, 24%-alpha track, rounded caps.
-        //
-        // Visibility is driven by the single continuous state above, NOT by the raw
-        // buffering state: mpv's state machine now follows ExoPlayer semantics (READY only
-        // once playback can actually proceed), and the synthesised state absorbs any
-        // residual flicker - disposing and recreating the indicator restarts its rotation
-        // from 0 degrees, which is exactly what made it stutter.
-        //
-        // The fade keeps the unmount off-screen: the spinner leaves as a fade instead of
-        // disappearing between two frames, so handing over to the first video frame reads
-        // as one motion rather than a jump.
+        // 加载浮层：转圈、阶段文案与兜底操作都由 PlayerLoadingLayer 自己渲染，
+        // 宿主只传状态快照（见 rememberPlayerLoadingUi 的说明）。
         //
         // 画在控件层之上：超时后的「重试 / 退出」必须始终可点 —— 控件可见时，控件层的
         // 空白点击层会覆盖整屏，这一块若在下面就点不到，画面也会被底部按钮压住。
-        //
-        // 刻意不加任何 inset padding：转圈、视频画面、中央播放键三者共用整屏几何中心。
-        // 旧版这里用 systemBarsPadding —— 横屏系统栏隐藏是异步的（见上方 insets 注释），
-        // 头几帧侧边导航栏 insets 左右不对称会把转圈一起推偏；竖屏时 top/bottom 不对称
-        // 同样会让它与已改为整屏居中的播放键错开。文案与按钮都在屏幕中部，够不到系统栏。
         PlayerLoadingOverlay(
-            // 静默期里只认真实的等待态：已经因为缓冲亮着圈的话不按掉（那会闪一次），
-            // 只是「刚松手、画面还在路上」这一小段不新增；静默期结束后也不补显示
-            // （见 suppressedDuringGrace）。
-            visible = loadingOverlayVisible,
+            ui = loadingUi,
             // 传函数而不是 Boolean：手势拖动期间 seekIndicator 每个触摸事件都会变，在
             // PlayerScreen 顶层读它会把整屏（控件栏、面板、AndroidView 的 update lambda）
             // 按手势帧率一起重组；读取点留在浮层自己的作用域里（同 PlayerProgressSlot）。
             seekHudVisible = { gestureHandler.seekIndicator != null },
-            loadingStage = loadingStage,
-            preparingPlayback = preparingPlayback,
             onRetry = {
                 loadingAttempt++
                 viewModel.retryPlayback()
@@ -1578,200 +1457,6 @@ fun PlayerScreen(
                 }
             }
         }
-    }
-}
-
-/**
- * 加载浮层：转圈 + 阶段说明 + 兜底操作。
- *
- * 单独成一个 Composable 不是为了拆文件，而是为了隔离 [PlayerGestureHandler.seekIndicator]
- * 这条高频状态：手势拖动期间它每个触摸事件都会变一次，若在 [PlayerScreen] 顶层读它，
- * 整屏（控件栏、各面板、视频 AndroidView 的 update lambda）都会按手势帧率跟着重组。
- * [seekHudVisible] 因此以函数形式传入，读取发生在这一层自己的作用域里；不可见时根本
- * 不调用它，也就不会订阅这条状态。同类处理见 [PlayerProgressSlot]。
- *
- * @param seekHudVisible 手势 seek 的 HUD 卡片是否还开着（只在拖动期间为真）。开着时
- *   画面中央已被那块卡片占住，64dp 的圈再压上去会叠成一团；这里让位，等卡片淡出之后
- *   再按自己的节奏出现（入场另有静默期，见 LOADING_INDICATOR_ENTER_DELAY_MS）。
- */
-@Composable
-private fun BoxScope.PlayerLoadingOverlay(
-    visible: Boolean,
-    seekHudVisible: () -> Boolean,
-    loadingStage: PlayerLoadingStage,
-    preparingPlayback: Boolean,
-    onRetry: () -> Unit,
-    onExit: () -> Unit,
-) {
-    // 画在控件层之上：超时后的「重试 / 退出」必须始终可点 —— 控件可见时，控件层的
-    // 空白点击层会覆盖整屏，这一块若在下面就点不到，画面也会被底部按钮压住。
-    Box(modifier = Modifier.matchParentSize()) {
-        AnimatedVisibility(
-            visible = visible && !seekHudVisible(),
-            // 入场自带一段静默期：既挡掉极短等待的闪烁，也让「从手势卡片接管」这一下
-            // 有先后关系，不与卡片的 170ms 退场叠在一起（见 LOADING_INDICATOR_ENTER_DELAY_MS）。
-            enter = fadeIn(
-                tween(LOADING_INDICATOR_FADE_IN_MS, delayMillis = LOADING_INDICATOR_ENTER_DELAY_MS),
-            ),
-            exit = fadeOut(tween(LOADING_INDICATOR_FADE_OUT_MS)),
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            val indicatorColor = MaterialTheme.colorScheme.primary
-                // 转圈锚定在画面正中，说明文案与按钮在它下方展开。
-                // 如果把它们放进同一个居中的 Column，每多一行整列就被顶高一截（3s 的
-                // 文案一次、12s 的按钮再一次），画面中心的转圈反而在"加载"过程中不断上移，
-                // 与上一轮"起播不跳变"的目标相悖。
-                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                    PlayerLoadingSpinner(
-                        color = indicatorColor,
-                        modifier = Modifier.align(Alignment.Center),
-                    )
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .offset(y = maxHeight / 2 + 44.dp)
-                        .widthIn(max = 320.dp)
-                        .padding(horizontal = 12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    AnimatedVisibility(
-                        visible = loadingStage != PlayerLoadingStage.ACTIVE,
-                        enter = fadeIn(tween(LOADING_INDICATOR_FADE_IN_MS)),
-                        exit = fadeOut(tween(LOADING_INDICATOR_FADE_OUT_MS)),
-                    ) {
-                        // 与手势 HUD / 跳过按钮同一套玻璃语言：加载期间首帧可能已经
-                        // 上屏，纯半透明底衬在亮画面上会糊成一片。
-                        val hintShape = RoundedCornerShape(10.dp)
-                        Text(
-                            text = stringResource(
-                                when {
-                                    loadingStage == PlayerLoadingStage.STUCK ->
-                                        R.string.player_loading_check_network
-                                    preparingPlayback -> R.string.player_loading_preparing
-                                    else -> R.string.player_loading_buffering
-                                },
-                            ),
-                            color = PlayerGlassTextPrimary,
-                            fontSize = 14.sp,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier
-                                // 读屏用户看不到转圈：阶段文案变化要让 TalkBack 播报出来，
-                                // 否则整个加载过程在他们的耳朵里是静默的。
-                                .semantics { liveRegion = LiveRegionMode.Polite }
-                                .playerGlass(hintShape, shadowElevation = 0.dp)
-                                .padding(horizontal = 12.dp, vertical = 5.dp),
-                        )
-                    }
-                    AnimatedVisibility(
-                        visible = loadingStage == PlayerLoadingStage.STUCK,
-                        enter = fadeIn(tween(LOADING_INDICATOR_FADE_IN_MS)),
-                        exit = fadeOut(tween(LOADING_INDICATOR_FADE_OUT_MS)),
-                    ) {
-                        val actionShape = RoundedCornerShape(12.dp)
-                        Row(
-                            modifier = Modifier
-                                .padding(top = 8.dp)
-                                .playerGlass(actionShape)
-                                // 两个按钮的 ripple 都在卡片边缘，不裁剪会露出圆角外的方角水波。
-                                .clip(actionShape)
-                                .padding(horizontal = 4.dp),
-                        ) {
-                            // 起播阶段（还没有播放器/媒体源）没有可"续播"的位置，
-                            // 重试只会重复同一条网络请求，不如直接退出回网页重新点播；
-                            // 缓冲阶段走 viewModel 的重试链路，从当前位置重载媒体源。
-                            if (!preparingPlayback) {
-                                TextButton(onClick = onRetry) {
-                                    Text(
-                                        text = stringResource(R.string.retry),
-                                        color = PlayerGlassTextPrimary,
-                                    )
-                                }
-                            }
-                            TextButton(onClick = onExit) {
-                                Text(
-                                    text = stringResource(R.string.player_loading_exit),
-                                    color = PlayerGlassTextPrimary,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/**
- * 居中加载圈的旋转相位（0f..1f，走满一圈回到 0f）。
- *
- * 相位是**帧时钟的纯函数**，不是挂在某个 Composable 上的 `rememberInfiniteTransition`。
- * 这一点是「seek 之后圈重置一下」的根治点：mpv 在一次 seek 里给出的是
- * SEEK(BUFFERING) → PLAYBACK_RESTART(READY) → paused-for-cache(BUFFERING) 这样的状态抖动，
- * 滞回窗口（[LOADING_INDICATOR_HIDE_DELAY_MS]）一过，指示器就被 [AnimatedVisibility]
- * 摘掉再重建 —— M3 的不确定态动画存在 Composable 自己的 remember 里，重建即从 0° 重新
- * 开始，用户看到的就是转圈突然跳回起点。改成取模之后，转到哪一角度只取决于「现在是第几
- * 毫秒」，与何时挂载无关，重建多少次都不会跳。
- *
- * 循环只在指示器挂载期间跑（不在屏幕上时整段不组合），不会在后台空转帧。
- */
-@Composable
-private fun rememberSpinPhase(periodMs: Long): State<Float> {
-    val phase = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(periodMs) {
-        // 先在 Long 上取模再转 Float：帧时钟的纳秒值开机久了会到 1e12 量级，直接转 Float
-        // 只剩几十毫秒的精度，转起来会一格一格地跳。
-        val periodNanos = periodMs * 1_000_000L
-        while (true) {
-            withFrameNanos { now ->
-                phase.floatValue = (now % periodNanos).toFloat() / periodNanos.toFloat()
-            }
-        }
-    }
-    return phase
-}
-
-/**
- * 居中加载圈：6dp 圆头描边 + 24% 底环，观感对齐 M3 的 `CircularProgressIndicator`。
- *
- * 之所以不用 M3 那一个：它的旋转相位绑在自身的 Composable 生命周期上，被销毁重建就会从
- * 0° 重启（见 [rememberSpinPhase]）。这里自己画，相位来自帧时钟，任何时候接手都是连续的。
- */
-@Composable
-private fun PlayerLoadingSpinner(
-    color: Color,
-    modifier: Modifier = Modifier,
-    diameter: Dp = 64.dp,
-    strokeWidth: Dp = 6.dp,
-) {
-    val phase = rememberSpinPhase(LOADING_SPIN_PERIOD_MS)
-    Canvas(modifier = modifier.size(diameter)) {
-        val stroke = strokeWidth.toPx()
-        val arcSize = Size(size.width - stroke, size.height - stroke)
-        val topLeft = Offset(stroke / 2f, stroke / 2f)
-        val style = Stroke(width = stroke, cap = StrokeCap.Round)
-        // 底环：亮画面上也看得出圈在哪（与原先 trackColor = 24% alpha 一致）。
-        drawArc(
-            color = color.copy(alpha = 0.24f),
-            startAngle = 0f,
-            sweepAngle = 360f,
-            useCenter = false,
-            topLeft = topLeft,
-            size = arcSize,
-            style = style,
-        )
-        // 弧长在一个周期里按余弦在 ~29°..~259° 之间涨落，旋转角线性走满一圈 —— 与 M3
-        // 关键帧的观感接近，但相位连续。
-        val p = phase.value
-        val sweep = 360f * (0.4f - 0.32f * cos(2f * PI.toFloat() * p))
-        drawArc(
-            color = color,
-            startAngle = -90f + p * 360f,
-            sweepAngle = sweep,
-            useCenter = false,
-            topLeft = topLeft,
-            size = arcSize,
-            style = style,
-        )
     }
 }
 
