@@ -27,6 +27,9 @@ import timber.log.Timber
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+/** 毫秒到秒的换算单位。 */
+private const val MILLIS_PER_SECOND = 1000
+
 /**
  * 阶段 5：手势逻辑（亮度/音量/横向 seek/双击/长按倍速/缩放）。
  *
@@ -147,6 +150,18 @@ class PlayerGestureHandler(
     private var seekTimeAccumulator = 0L
     private var seekStartPosition = 0L
     private var mediaDuration = 0L
+
+    /** 本次横向 seek 手势内固定的时长文案（整段拖动期间不变）。 */
+    private var seekDurationText = ""
+
+    /** 上次格式化增量文案时的秒数绝对值与方向；文案以秒为粒度，细分事件不必重复格式化。 */
+    private var lastSeekTextMagnitudeSeconds = -1L
+    private var lastSeekTextForward = false
+    private var cachedSeekText = ""
+
+    /** 上次格式化目标位置文案时的秒数。 */
+    private var lastSeekTargetSeconds = Long.MIN_VALUE
+    private var cachedSeekTargetText = ""
     private var isOnPressingSpeedUp = false
     private var isZoomEnabled = false
     private var toggleToken = 0L
@@ -486,13 +501,18 @@ class PlayerGestureHandler(
         if (!isHorizontalSeeking) {
             seekStartPosition = player?.currentPosition ?: 0L
             mediaDuration = (player?.duration ?: 0L).coerceAtLeast(0L)
+            seekDurationText = formatTime(mediaDuration)
+            lastSeekTextMagnitudeSeconds = -1L
+            lastSeekTextForward = false
+            lastSeekTargetSeconds = Long.MIN_VALUE
         }
 
         isHorizontalSeeking = true
 
         // Calculate seek time with non-linear acceleration
         // The further you swipe, the faster the seek time increases
-        val baseSeekDeltaMs = (dragAmountX * 1000 / Constants.HORIZONTAL_SWIPE_DISTANCE_PER_SECOND).toLong()
+        val baseSeekDeltaMs =
+            (dragAmountX * MILLIS_PER_SECOND / Constants.HORIZONTAL_SWIPE_DISTANCE_PER_SECOND).toLong()
 
         // Apply acceleration based on accumulated distance
         // Use portrait acceleration (2x) for portrait mode, default for landscape
@@ -501,7 +521,7 @@ class PlayerGestureHandler(
         } else {
             Constants.SEEK_ACCELERATION_FACTOR_PORTRAIT
         }
-        val currentSeekSeconds = abs(seekTimeAccumulator / 1000f)
+        val currentSeekSeconds = abs(seekTimeAccumulator / MILLIS_PER_SECOND.toFloat())
         val accelerationMultiplier = 1f + (currentSeekSeconds / 30f) * (accelerationFactor - 1f)
         val acceleratedSeekDelta = (baseSeekDeltaMs * accelerationMultiplier).toLong()
 
@@ -517,16 +537,27 @@ class PlayerGestureHandler(
         seekTimeAccumulator = seekTimeAccumulator.coerceIn(minSeek, maxSeek)
 
         // Update the seek overlay with mm:ss format
-        val timeFormatted = formatSeekOverlayTime(seekTimeAccumulator)
-        val seekText = if (seekTimeAccumulator >= 0) "+$timeFormatted" else "-$timeFormatted"
+        val forward = seekTimeAccumulator >= 0
+        val magnitudeSeconds = abs(seekTimeAccumulator / MILLIS_PER_SECOND)
+        if (magnitudeSeconds != lastSeekTextMagnitudeSeconds || forward != lastSeekTextForward) {
+            lastSeekTextMagnitudeSeconds = magnitudeSeconds
+            lastSeekTextForward = forward
+            val timeFormatted = formatSeekOverlayTime(seekTimeAccumulator)
+            cachedSeekText = if (forward) "+$timeFormatted" else "-$timeFormatted"
+        }
 
         // Update position text (current position / duration)
         val targetPosition = (seekStartPosition + seekTimeAccumulator).coerceIn(0, safeDurationMs)
+        val targetSeconds = targetPosition / MILLIS_PER_SECOND
+        if (targetSeconds != lastSeekTargetSeconds) {
+            lastSeekTargetSeconds = targetSeconds
+            cachedSeekTargetText = formatTime(targetPosition)
+        }
 
         seekIndicator = SeekIndicator(
-            forward = seekTimeAccumulator >= 0,
-            seekText = seekText,
-            positionText = "${formatTime(targetPosition)} / ${formatTime(mediaDuration)}",
+            forward = forward,
+            seekText = cachedSeekText,
+            positionText = "$cachedSeekTargetText / $seekDurationText",
             progress = if (mediaDuration > 0) targetPosition.toFloat() / mediaDuration.toFloat() else 0f,
         )
     }

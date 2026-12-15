@@ -213,9 +213,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
     val playbackSpeed: StateFlow<Float> = _playbackSpeed.asStateFlow()
 
     private var progressUpdateJob: Job? = null
-    private var chapterMarkingUpdateJob: Job? = null
-    private var skipMediaSegmentUpdateJob: Job? = null
-    private var autoSkipMediaSegmentUpdateJob: Job? = null
+    private var secondUpdatesJob: Job? = null
     private var fallbackRetryJob: Job? = null
 
     /**
@@ -709,51 +707,44 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         progressUpdateJob?.cancel()
     }
 
-    private fun startChapterMarkingUpdates() {
-        chapterMarkingUpdateJob?.cancel()
-        chapterMarkingUpdateJob = viewModelScope.launch {
-            while (true) {
-                delay(Constants.CHAPTER_MARKING_UPDATE_DELAY)
-                playerOrNull?.setWatchedChapterMarkings()
-            }
-        }
-    }
-
-    private fun stopChapterMarkingUpdates() {
-        chapterMarkingUpdateJob?.cancel()
-    }
-
-    private fun startSkipMediaSegmentUpdates() {
-        skipMediaSegmentUpdateJob?.cancel()
-        skipMediaSegmentUpdateJob = viewModelScope.launch {
-            while (true) {
-                delay(Constants.SKIP_MEDIA_SEGMENT_UPDATE_DELAY)
-                playerOrNull?.updateSkipMediaSegmentButton()
-            }
-        }
-    }
-
-    private fun stopSkipMediaSegmentUpdates() {
-        skipMediaSegmentUpdateJob?.cancel()
-    }
+    /**
+     * 当前条目是否有需要每秒刷新的状态：章节标记、跳过分段按钮、自动跳过（仅非 ExoPlayer）。
+     *
+     * 没有这些内容的条目（例如无章节的电影）不必每秒唤醒一次主线程。
+     */
+    private fun hasSecondUpdateWork(): Boolean =
+        !mediaSourceOrNull?.item?.chapters.isNullOrEmpty() ||
+            askToSkipMediaSegments.isNotEmpty() ||
+            (autoSkipMediaSegments.isNotEmpty() && playerOrNull !is ExoPlayer)
 
     /**
-     * Polls the playback position to auto-skip media segments for players without
-     * ExoPlayer's scheduled-message support (i.e. mpv).
+     * 每秒一次的位置派生更新：章节标记、跳过分段按钮、自动跳过。
+     *
+     * 原先拆成三条各自 delay(1s) 的协程，播放时每秒最多三次主线程唤醒，且在 READY
+     * 转换上反复 cancel/重启；合并成一条，已在运行时直接返回，不重置计时。
      */
-    private fun startAutoSkipMediaSegmentUpdates() {
-        autoSkipMediaSegmentUpdateJob?.cancel()
-        autoSkipMediaSegmentUpdateJob = viewModelScope.launch {
+    private fun startSecondUpdates() {
+        if (secondUpdatesJob?.isActive == true) return
+        secondUpdatesJob = viewModelScope.launch {
             while (true) {
-                delay(Constants.SKIP_MEDIA_SEGMENT_UPDATE_DELAY)
-                playerOrNull?.performAutoSkipMediaSegments()
+                delay(Constants.CHAPTER_MARKING_UPDATE_DELAY)
+                val player = playerOrNull ?: continue
+                if (!mediaSourceOrNull?.item?.chapters.isNullOrEmpty()) {
+                    player.setWatchedChapterMarkings()
+                }
+                if (askToSkipMediaSegments.isNotEmpty()) {
+                    player.updateSkipMediaSegmentButton()
+                }
+                if (autoSkipMediaSegments.isNotEmpty() && player !is ExoPlayer) {
+                    player.performAutoSkipMediaSegments()
+                }
             }
         }
     }
 
-    private fun stopAutoSkipMediaSegmentUpdates() {
-        autoSkipMediaSegmentUpdateJob?.cancel()
-        autoSkipMediaSegmentUpdateJob = null
+    private fun stopSecondUpdates() {
+        secondUpdatesJob?.cancel()
+        secondUpdatesJob = null
     }
 
     /**
@@ -891,35 +882,36 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
 
     private suspend fun Player.reportPlaybackState() {
         val mediaSource = mediaSourceOrNull as? RemoteJellyfinMediaSource ?: return
+        if (playbackState == Player.STATE_ENDED) return
         val playbackPosition = currentPosition.milliseconds
-        if (playbackState != Player.STATE_ENDED) {
-            val stream = AudioManager.STREAM_MUSIC
-            val volumeRange = audioManager.getVolumeRange(stream)
-            val currentVolume = audioManager.getStreamVolume(stream)
-            val isPaused = !isPlaying
-            try {
-                withContext(Dispatchers.IO) {
-                    playStateApi.reportPlaybackProgress(
-                        PlaybackProgressInfo(
-                            itemId = mediaSource.itemId,
-                            playMethod = mediaSource.playMethod,
-                            playSessionId = mediaSource.playSessionId,
-                            liveStreamId = mediaSource.liveStreamId,
-                            audioStreamIndex = mediaSource.selectedAudioStream?.index,
-                            subtitleStreamIndex = mediaSource.selectedSubtitleStream?.index,
-                            isPaused = isPaused,
-                            isMuted = false,
-                            canSeek = true,
-                            positionTicks = playbackPosition.inWholeTicks,
-                            volumeLevel = (currentVolume - volumeRange.first) * Constants.PERCENT_MAX / volumeRange.width,
-                            repeatMode = RepeatMode.REPEAT_NONE,
-                            playbackOrder = PlaybackOrder.DEFAULT,
-                        ),
-                    )
-                }
-            } catch (e: ApiClientException) {
-                Timber.e(e, "Failed to report playback progress")
+        val isPaused = !isPlaying
+        try {
+            withContext(Dispatchers.IO) {
+                // AudioManager 的上下限/当前音量都是 Binder IPC：放到 IO 线程读取，
+                // 不占主线程（每 10s 一次，以及起播/切网时的即时上报）。
+                val stream = AudioManager.STREAM_MUSIC
+                val volumeRange = audioManager.getVolumeRange(stream)
+                val currentVolume = audioManager.getStreamVolume(stream)
+                playStateApi.reportPlaybackProgress(
+                    PlaybackProgressInfo(
+                        itemId = mediaSource.itemId,
+                        playMethod = mediaSource.playMethod,
+                        playSessionId = mediaSource.playSessionId,
+                        liveStreamId = mediaSource.liveStreamId,
+                        audioStreamIndex = mediaSource.selectedAudioStream?.index,
+                        subtitleStreamIndex = mediaSource.selectedSubtitleStream?.index,
+                        isPaused = isPaused,
+                        isMuted = false,
+                        canSeek = true,
+                        positionTicks = playbackPosition.inWholeTicks,
+                        volumeLevel = (currentVolume - volumeRange.first) * Constants.PERCENT_MAX / volumeRange.width,
+                        repeatMode = RepeatMode.REPEAT_NONE,
+                        playbackOrder = PlaybackOrder.DEFAULT,
+                    ),
+                )
             }
+        } catch (e: ApiClientException) {
+            Timber.e(e, "Failed to report playback progress")
         }
     }
 
@@ -991,7 +983,6 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         autoSkipMediaSegments = emptyList()
         skippedAutoSegments.clear()
         lastAutoSkipPositionMs = -1L
-        stopAutoSkipMediaSegmentUpdates()
         _activeAskToSkipSegment.value = null
 
         viewModelScope.launch {
@@ -1017,12 +1008,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
                 // ExoPlayer skips via the scheduled messages sent in addSkipAction; mpv has no
                 // equivalent message bus, so poll the position to trigger the same auto-skips.
                 // The player may already be READY (and thus past onPlayerStateChanged) by the time
-                // the segments resolve, so start the watcher here too.
-                if (autoSkipMediaSegments.isNotEmpty() &&
-                    playerOrNull !is ExoPlayer &&
-                    playerOrNull?.isPlaying == true
-                ) {
-                    startAutoSkipMediaSegmentUpdates()
+                // the segments resolve, so start the second ticker here too (no-op if it is
+                // already running because of chapters / ask-to-skip segments).
+                if (playerOrNull?.isPlaying == true && hasSecondUpdateWork()) {
+                    startSecondUpdates()
                 }
             }
         }
@@ -1366,20 +1355,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         // Setup or stop regular progress updates
         if (playbackState == Player.STATE_READY && playWhenReady) {
             startProgressUpdates()
-            if (!mediaSourceOrNull?.item?.chapters.isNullOrEmpty()) {
-                startChapterMarkingUpdates()
-            }
-            if (askToSkipMediaSegments.isNotEmpty()) {
-                startSkipMediaSegmentUpdates()
-            }
-            if (autoSkipMediaSegments.isNotEmpty() && player !is ExoPlayer) {
-                startAutoSkipMediaSegmentUpdates()
-            }
+            if (hasSecondUpdateWork()) startSecondUpdates()
         } else {
             stopProgressUpdates()
-            stopChapterMarkingUpdates()
-            stopSkipMediaSegmentUpdates()
-            stopAutoSkipMediaSegmentUpdates()
+            stopSecondUpdates()
         }
 
         // Update media session

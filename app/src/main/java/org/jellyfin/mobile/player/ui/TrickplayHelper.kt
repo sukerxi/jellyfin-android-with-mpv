@@ -35,7 +35,11 @@ import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import java.util.UUID
 import kotlin.math.roundToInt
-import kotlin.time.Duration.Companion.milliseconds
+
+/** 时间文本的取整阈值：与旧实现一致，四舍五入到最近的秒（对齐 media3 的显示）。 */
+private const val TRICKPLAY_TIME_ROUND_MS = 500L
+
+private const val MILLIS_PER_SECOND = 1000L
 
 /**
  * 阶段 5：Compose 化的 trickplay 控制器。
@@ -65,6 +69,10 @@ class TrickplayHelper(
     private var chapters: List<ChapterInfo>? = null
     private var currentRequest: Disposable? = null
 
+    /** 上次格式化的预览时间（秒）；拖动时每个触摸事件都会经过这里，秒不变就不重复格式化。 */
+    private var lastTimeTextSeconds = Long.MIN_VALUE
+    private var lastTimeText = ""
+
     /**
      * Compose 渲染用的 trickplay 状态。
      *
@@ -86,6 +94,8 @@ class TrickplayHelper(
         chapters = null
         currentRequest?.dispose()
         currentRequest = null
+        lastTimeTextSeconds = Long.MIN_VALUE
+        lastTimeText = ""
         state.reset()
 
         val item = source?.item
@@ -133,7 +143,12 @@ class TrickplayHelper(
         state.visible = true
         state.fraction = fraction
         state.chapterName = chapterName
-        state.timeText = formatPositionAsElapsedTime(position)
+        val timeSeconds = (position + TRICKPLAY_TIME_ROUND_MS) / MILLIS_PER_SECOND
+        if (timeSeconds != lastTimeTextSeconds) {
+            lastTimeTextSeconds = timeSeconds
+            lastTimeText = DateUtils.formatElapsedTime(timeSeconds)
+        }
+        state.timeText = lastTimeText
 
         // Same tile already pending or already displayed - position updated above, nothing else to do
         if (currentTile == pendingTile || currentTile == lastDispatchedTile) return
@@ -240,14 +255,10 @@ class TrickplayHelper(
         nextDispatchAt = 0L
         currentRequest?.dispose()
         currentRequest = null
+        lastTimeTextSeconds = Long.MIN_VALUE
+        lastTimeText = ""
         // 只清「本次拖动」的内容；thumbnailWidthPx 是按媒体源算出来的，下一次拖动还要用。
         state.reset()
-    }
-
-    private fun formatPositionAsElapsedTime(positionMs: Long): String {
-        // Add half a second before truncating to match Media3's time display round-to-nearest behavior
-        val roundToNearestThresholdMs = 500L
-        return DateUtils.formatElapsedTime((positionMs + roundToNearestThresholdMs).milliseconds.inWholeSeconds)
     }
 }
 

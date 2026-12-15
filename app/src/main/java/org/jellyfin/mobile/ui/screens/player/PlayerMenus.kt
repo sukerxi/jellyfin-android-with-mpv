@@ -109,6 +109,21 @@ internal fun rememberMenuOpenState(
 }
 
 /**
+ * 菜单槽位：把「某个菜单是否展开」的读取收进这一层，调用方（顶栏 / 底排）不再直接
+ * 读 `expanded.value`。内部用 [rememberMenuOpenState] 派生布尔值：别的菜单开合不会
+ * 让本槽位失效，只有本菜单真正展开/收起时才重组菜单本身，顶栏/底排其余按钮保持跳过。
+ */
+@Composable
+internal fun PlayerMenuSlot(
+    expanded: State<PlayerMenuType?>,
+    type: PlayerMenuType,
+    content: @Composable (expanded: Boolean) -> Unit,
+) {
+    val isOpen by rememberMenuOpenState(expanded, type)
+    content(isOpen)
+}
+
+/**
  * 承载一个按钮与其下拉菜单的容器：菜单以按钮（Box）为锚点展开。
  *
  * [highlight] 非空时，锚点在菜单展开期间垫一层半透明圆底：底排一排图标都长一个样，

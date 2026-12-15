@@ -10,6 +10,8 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -123,43 +125,53 @@ class QueueManager(
             else -> playOptions.mediaSourceId?.toUUIDOrNull()
         } ?: return PlayerException.InvalidPlayOptions()
 
-        // The web client only queues the current episode and its successors; expand to the
-        // full season so "previous" and the episode picker can also reach earlier episodes.
-        if (playOptions.playFromDownloads != true) expandQueueToSeason(itemId)
-
         // Reaching playback without a player must not silently no-op: the caller shows the
         // error and leaves instead of leaving the user on a black screen.
         if (viewModel.playerOrNull == null) return PlayerException.PlayerNotAvailable()
 
-        val maxStreamingBitrate = maxStreamingBitrateOverride ?: preferences?.let {
-            withContext(Dispatchers.IO) {
-                runCatching {
-                    val endpoint by apiClient.systemApi.getEndpointInfo()
-                    if (endpoint.isInNetwork) it.maxStreamingBitrateLocal
-                    else it.maxStreamingBitrateRemote
-                }
-            }.getOrNull()
-        }
+        return coroutineScope {
+            // The web client only queues the current episode and its successors; expand to the
+            // full season so "previous" and the episode picker can also reach earlier episodes.
+            // 展开只依赖 itemId，与后面的「端点信息 → PlaybackInfo」网络链互不依赖：并行发，
+            // 并在 load 前等它完成（保持「队列先展开、再开始播放」的原有顺序），把串行的
+            // 多次网络往返压到两条并行链。
+            val expandDeferred = if (playOptions.playFromDownloads != true) {
+                async { expandQueueToSeason(itemId) }
+            } else {
+                null
+            }
 
-        when (playOptions.playFromDownloads) {
-            true -> playOptions.mediaSourceId?.let {
-                startDownloadPlayback(
+            val maxStreamingBitrate = maxStreamingBitrateOverride ?: preferences?.let {
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        val endpoint by apiClient.systemApi.getEndpointInfo()
+                        if (endpoint.isInNetwork) it.maxStreamingBitrateLocal
+                        else it.maxStreamingBitrateRemote
+                    }
+                }.getOrNull()
+            }
+
+            val error = when (playOptions.playFromDownloads) {
+                true -> playOptions.mediaSourceId?.let {
+                    startDownloadPlayback(
+                        itemId = itemId,
+                        playWhenReady = true,
+                    )
+                }
+                else -> startRemotePlayback(
                     itemId = itemId,
+                    mediaSourceId = playOptions.mediaSourceId,
+                    maxStreamingBitrate = maxStreamingBitrate,
+                    startTime = playOptions.startPosition,
+                    audioStreamIndex = playOptions.audioStreamIndex,
+                    subtitleStreamIndex = playOptions.subtitleStreamIndex,
                     playWhenReady = true,
+                    awaitBeforeLoad = expandDeferred?.let { { it.await() } },
                 )
             }
-            else -> startRemotePlayback(
-                itemId = itemId,
-                mediaSourceId = playOptions.mediaSourceId,
-                maxStreamingBitrate = maxStreamingBitrate,
-                startTime = playOptions.startPosition,
-                audioStreamIndex = playOptions.audioStreamIndex,
-                subtitleStreamIndex = playOptions.subtitleStreamIndex,
-                playWhenReady = true,
-            )
+            if (error != null) expandDeferred?.cancel()
+            error
         }
-
-        return null
     }
 
     private suspend fun startDownloadPlayback(
@@ -214,6 +226,7 @@ class QueueManager(
         playWhenReady: Boolean = true,
         enableDirectPlay: Boolean? = null,
         enableDirectStream: Boolean? = null,
+        awaitBeforeLoad: (suspend () -> Unit)? = null,
     ): PlayerException? {
         mediaSourceResolver.resolveMediaSource(
             itemId = itemId,
@@ -230,6 +243,9 @@ class QueueManager(
             enableDirectPlay = enableDirectPlay,
             enableDirectStream = enableDirectStream,
         ).onSuccess { jellyfinMediaSource ->
+            // 串行初始化时队列展开发生在这里之前；并行化后放到 load 前等待，顺序不变。
+            awaitBeforeLoad?.invoke()
+
             // Ensure transcoding of the current element is stopped
             getCurrentMediaSourceOrNull()?.let { oldMediaSource ->
                 viewModel.stopTranscoding(oldMediaSource as RemoteJellyfinMediaSource)

@@ -350,14 +350,32 @@ private fun BoxScope.GestureIndicators(
     handler: PlayerGestureHandler,
     surfaceSize: IntSize,
 ) {
-    // 长按临时倍速：音画已经变快了，但屏幕上原本没有任何反馈，用户不确定是否生效，
-    // 于是一直按着等。给一次触感 + 顶部角标，松手前都能看到「正在 N× 快进」。
+    // 每个指示器只在自己的组合作用域里读 handler 上对应的那个快照状态：横向拖动时
+    // seekIndicator 每个触摸事件都会变，若像之前那样在这一层一起读全部字段，
+    // 整组指示器（含不可见的亮度/音量、长按角标、双击反馈）都会跟着每个事件重组。
+    // 拆开后每次更新只会重组正在显示的那一块。
+    SpeedBoostBadge(handler)
+    BrightnessVolumeIndicatorSlot(handler)
+    SeekIndicatorSlot(handler)
+    RippleLabelSlot(handler, surfaceSize)
+    DoubleTapToggleSlot(handler, surfaceSize)
+}
+
+/**
+ * 长按临时倍速角标。
+ *
+ * 音画已经变快了，但屏幕上原本没有任何反馈，用户不确定是否生效，于是一直按着等。
+ * 给一次触感 + 顶部角标，松手前都能看到「正在 N× 快进」。
+ */
+@Composable
+private fun BoxScope.SpeedBoostBadge(handler: PlayerGestureHandler) {
     val haptic = LocalHapticFeedback.current
-    LaunchedEffect(handler.speedBoostActive) {
-        if (handler.speedBoostActive) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+    val active = handler.speedBoostActive
+    LaunchedEffect(active) {
+        if (active) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
     }
     AnimatedVisibility(
-        visible = handler.speedBoostActive,
+        visible = active,
         enter = fadeIn(tween(HUD_ENTER_MS)) + scaleIn(tween(HUD_ENTER_MS), initialScale = 0.9f),
         exit = fadeOut(tween(HUD_EXIT_MS)) + scaleOut(tween(HUD_EXIT_MS), targetScale = 0.94f),
         modifier = Modifier
@@ -382,8 +400,11 @@ private fun BoxScope.GestureIndicators(
             )
         }
     }
+}
 
-    // Brightness / volume indicator
+/** 亮度 / 音量指示卡片（纵向滑动时更新）。 */
+@Composable
+private fun BoxScope.BrightnessVolumeIndicatorSlot(handler: PlayerGestureHandler) {
     HudSlot(value = handler.indicator, exit = hudExit()) { indicator ->
         HudCard {
             Icon(
@@ -405,11 +426,16 @@ private fun BoxScope.GestureIndicators(
             HudProgressBar(progress = indicator.progress)
         }
     }
+}
 
-    // Horizontal seek indicator
-    //
-    // 松手即走：卡片在拖动期间一直在屏幕上，落点已经读完了。之后画面还在 seek 的路上，
-    // 那是播放器的事，交给居中加载态，不再由一张手势卡片顶着。
+/**
+ * 横向 seek 指示卡片。
+ *
+ * 松手即走：卡片在拖动期间一直在屏幕上，落点已经读完了。之后画面还在 seek 的路上，
+ * 那是播放器的事，交给居中加载态，不再由一张手势卡片顶着。
+ */
+@Composable
+private fun BoxScope.SeekIndicatorSlot(handler: PlayerGestureHandler) {
     HudSlot(
         value = handler.seekIndicator,
         exit = hudExit(),
@@ -444,85 +470,93 @@ private fun BoxScope.GestureIndicators(
             HudProgressBar(progress = seek.progress)
         }
     }
+}
 
-    // 双击 seek 的跳转量。涟漪本身只表达「点这里了」，不表达「跳了多远」——步长由服务端
-    // 偏好决定（10s / 30s 都可能），所以在涟漪中心上方补一行文字。涟漪消失时一起退场。
-    handler.ripple?.let { ripple ->
-        val density = LocalDensity.current
-        val labelWidthPx = with(density) { RippleLabelWidth.toPx() }
-        val labelLiftPx = with(density) { RippleLabelLift.toPx() }
-        val maxX = (surfaceSize.width - labelWidthPx).coerceAtLeast(0f)
-        Text(
-            text = ripple.label,
-            color = Color.White,
-            fontSize = 28.sp,
-            fontWeight = FontWeight.SemiBold,
-            letterSpacing = 0.5.sp,
-            textAlign = TextAlign.Center,
-            // 涟漪上的文字直接压在画面高光上，纯白 28sp 在亮场景里会糊掉，加一层投影兜底。
-            style = TextStyle(
-                shadow = Shadow(color = Color(0xB3000000), blurRadius = 12f, offset = Offset(0f, 2f)),
-            ),
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .offset {
-                    IntOffset(
-                        x = (ripple.x - labelWidthPx / 2f).coerceIn(0f, maxX).roundToInt(),
-                        // 抬到触点上方的同时夹在屏内，避免在屏幕顶边双击时文字被裁掉。
-                        y = (ripple.y - labelLiftPx).coerceIn(0f, surfaceSize.height.toFloat()).roundToInt(),
-                    )
-                }
-                .width(RippleLabelWidth),
-        )
-    }
-
-    // Double tap play/pause toggle icon
-    handler.doubleTapToggle?.let { toggle ->
-        val density = LocalDensity.current
-        val overlaySizePx = with(density) { DoubleTapToggleSize.toPx() }
-        val maxX = (surfaceSize.width - overlaySizePx).coerceAtLeast(0f)
-        val maxY = (surfaceSize.height - overlaySizePx).coerceAtLeast(0f)
-        var visible by remember(toggle.token) { mutableStateOf(true) }
-        LaunchedEffect(toggle.token) {
-            delay(Constants.DOUBLE_TAP_TOGGLE_POP_DURATION_MS + Constants.DOUBLE_TAP_TOGGLE_VISIBLE_DURATION_MS)
-            visible = false
-            delay(Constants.DOUBLE_TAP_TOGGLE_FADE_DURATION_MS)
-            handler.hideDoubleTapToggle()
-        }
-        AnimatedVisibility(
-            visible = visible,
-            enter = fadeIn(tween(Constants.DOUBLE_TAP_TOGGLE_POP_DURATION_MS.toInt())) +
-                scaleIn(tween(Constants.DOUBLE_TAP_TOGGLE_POP_DURATION_MS.toInt()), initialScale = 0.7f),
-            exit = fadeOut(tween(Constants.DOUBLE_TAP_TOGGLE_FADE_DURATION_MS.toInt())),
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .offset {
-                    IntOffset(
-                        x = (toggle.x - overlaySizePx / 2f).coerceIn(0f, maxX).roundToInt(),
-                        y = (toggle.y - overlaySizePx / 2f).coerceIn(0f, maxY).roundToInt(),
-                    )
-                }
-                .size(DoubleTapToggleSize),
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.radialGradient(listOf(Color(0xB3000000), Color(0x73000000))),
-                        CircleShape,
-                    )
-                    .border(1.dp, PlayerGlassBorderColor, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    painter = painterResource(
-                        if (toggle.willPause) R.drawable.ic_pause_black_42dp else R.drawable.ic_play_black_42dp,
-                    ),
-                    contentDescription = null,
-                    modifier = Modifier.size(40.dp),
-                    tint = Color.White,
+/**
+ * 双击 seek 的跳转量。
+ *
+ * 涟漪本身只表达「点这里了」，不表达「跳了多远」——步长由服务端偏好决定
+ * （10s / 30s 都可能），所以在涟漪中心上方补一行文字。涟漪消失时一起退场。
+ */
+@Composable
+private fun BoxScope.RippleLabelSlot(handler: PlayerGestureHandler, surfaceSize: IntSize) {
+    val ripple = handler.ripple ?: return
+    val density = LocalDensity.current
+    val labelWidthPx = with(density) { RippleLabelWidth.toPx() }
+    val labelLiftPx = with(density) { RippleLabelLift.toPx() }
+    val maxX = (surfaceSize.width - labelWidthPx).coerceAtLeast(0f)
+    Text(
+        text = ripple.label,
+        color = Color.White,
+        fontSize = 28.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = 0.5.sp,
+        textAlign = TextAlign.Center,
+        // 涟漪上的文字直接压在画面高光上，纯白 28sp 在亮场景里会糊掉，加一层投影兜底。
+        style = TextStyle(
+            shadow = Shadow(color = Color(0xB3000000), blurRadius = 12f, offset = Offset(0f, 2f)),
+        ),
+        modifier = Modifier
+            .align(Alignment.TopStart)
+            .offset {
+                IntOffset(
+                    x = (ripple.x - labelWidthPx / 2f).coerceIn(0f, maxX).roundToInt(),
+                    // 抬到触点上方的同时夹在屏内，避免在屏幕顶边双击时文字被裁掉。
+                    y = (ripple.y - labelLiftPx).coerceIn(0f, surfaceSize.height.toFloat()).roundToInt(),
                 )
             }
+            .width(RippleLabelWidth),
+    )
+}
+
+/** 双击播放/暂停的图标反馈。 */
+@Composable
+private fun BoxScope.DoubleTapToggleSlot(handler: PlayerGestureHandler, surfaceSize: IntSize) {
+    val toggle = handler.doubleTapToggle ?: return
+    val density = LocalDensity.current
+    val overlaySizePx = with(density) { DoubleTapToggleSize.toPx() }
+    val maxX = (surfaceSize.width - overlaySizePx).coerceAtLeast(0f)
+    val maxY = (surfaceSize.height - overlaySizePx).coerceAtLeast(0f)
+    var visible by remember(toggle.token) { mutableStateOf(true) }
+    LaunchedEffect(toggle.token) {
+        delay(Constants.DOUBLE_TAP_TOGGLE_POP_DURATION_MS + Constants.DOUBLE_TAP_TOGGLE_VISIBLE_DURATION_MS)
+        visible = false
+        delay(Constants.DOUBLE_TAP_TOGGLE_FADE_DURATION_MS)
+        handler.hideDoubleTapToggle()
+    }
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(Constants.DOUBLE_TAP_TOGGLE_POP_DURATION_MS.toInt())) +
+            scaleIn(tween(Constants.DOUBLE_TAP_TOGGLE_POP_DURATION_MS.toInt()), initialScale = 0.7f),
+        exit = fadeOut(tween(Constants.DOUBLE_TAP_TOGGLE_FADE_DURATION_MS.toInt())),
+        modifier = Modifier
+            .align(Alignment.TopStart)
+            .offset {
+                IntOffset(
+                    x = (toggle.x - overlaySizePx / 2f).coerceIn(0f, maxX).roundToInt(),
+                    y = (toggle.y - overlaySizePx / 2f).coerceIn(0f, maxY).roundToInt(),
+                )
+            }
+            .size(DoubleTapToggleSize),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.radialGradient(listOf(Color(0xB3000000), Color(0x73000000))),
+                    CircleShape,
+                )
+                .border(1.dp, PlayerGlassBorderColor, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = painterResource(
+                    if (toggle.willPause) R.drawable.ic_pause_black_42dp else R.drawable.ic_play_black_42dp,
+                ),
+                contentDescription = null,
+                modifier = Modifier.size(40.dp),
+                tint = Color.White,
+            )
         }
     }
 }

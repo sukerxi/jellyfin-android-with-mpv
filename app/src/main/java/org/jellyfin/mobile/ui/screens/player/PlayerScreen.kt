@@ -45,6 +45,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -148,6 +149,9 @@ private const val SEEK_UI_SETTLE_TIMEOUT_MS = 1000L
 /** 控件层淡入 / 淡出时长（毫秒）：自动收起、点按收起、起播完成后的收起共用同一条过渡。 */
 private const val CONTROLS_FADE_IN_MS = 120
 private const val CONTROLS_FADE_OUT_MS = 140
+
+/** 不加边距的占位：复用同一实例，避免每次重组新建 [PaddingValues] 让子层的入参比较失效。 */
+private val ZeroPadding = PaddingValues(0.dp)
 
 /**
  * 阶段 5：播放器界面（Compose 化）。
@@ -264,7 +268,7 @@ fun PlayerScreen(
     // 控件布局（经典 / 精简）：低频，只在设置里切换时变化。
     val playerControlsLayout by appPreferences.playerControlsLayoutFlow
         .collectAsState(initial = appPreferences.playerControlsLayout)
-    var locked by remember { mutableStateOf(false) }
+    val lockedState = remember { mutableStateOf(false) }
     // 锁屏前页面请求的方向。解锁时原样还回去：不能一律 UNSPECIFIED（会把横屏视频的
     // SENSOR_LANDSCAPE 冲掉），也不能只在自动旋转开启时才还原（关着自动旋转的人会被
     // 留在锁屏那一刻的方向上，手机竖回来画面还横着）。
@@ -274,8 +278,7 @@ fun PlayerScreen(
      * "toast 一句然后被踢回网页"——后者让用户看不到原因，也没有重试入口。
      */
     val playbackFailureState = remember { mutableStateOf<PlaybackFailure?>(null) }
-    var playbackFailure by playbackFailureState
-    var unlockButtonVisible by remember { mutableStateOf(false) }
+    val unlockButtonVisibleState = remember { mutableStateOf(false) }
     // 面板状态留在屏幕（remember + MutableState），抽出去的只是互斥与返回仲裁规则。
     // 需要「值」的地方才用 `val x by xState`；要下沉读取点的地方（如菜单展开状态）直接传 State。
     val expandedMenuState = remember { mutableStateOf<PlayerMenuType?>(null) }
@@ -314,7 +317,6 @@ fun PlayerScreen(
     var unlockHideJob by remember { mutableStateOf<Job?>(null) }
     // 移动网络播放确认：蜂窝网络下待用户选择的播放请求；非空时展示确认弹窗且尚未开始播放。
     val pendingMobileDataRequestState = remember { mutableStateOf<PlaybackRequest?>(null) }
-    var pendingMobileDataRequest by pendingMobileDataRequestState
 
     val playerViewHolder = remember { arrayOfNulls<PlayerView>(1) }
     val trickplayHelper = remember(context) { TrickplayHelper(context) }
@@ -447,12 +449,12 @@ fun PlayerScreen(
 
     fun hideUnlockButton() {
         unlockHideJob?.cancel()
-        unlockButtonVisible = false
+        unlockButtonVisibleState.value = false
     }
 
     fun peekUnlockButton() {
         unlockHideJob?.cancel()
-        unlockButtonVisible = true
+        unlockButtonVisibleState.value = true
         if (isScreenReaderActive()) return
         // 解锁按钮跟随同一个「自动隐藏」设置：选了「永不隐藏」的人，锁定后也不该被抽走
         // 唯一的出口。
@@ -460,12 +462,12 @@ fun PlayerScreen(
         if (timeout <= 0) return
         unlockHideJob = scope.launch {
             delay(timeout.toLong())
-            unlockButtonVisible = false
+            unlockButtonVisibleState.value = false
         }
     }
 
     fun lockScreen() {
-        locked = true
+        lockedState.value = true
         controlsVisibility.setVisible(false)
         orientationListener.disable()
         orientationBeforeLock = activity.requestedOrientation
@@ -479,7 +481,7 @@ fun PlayerScreen(
     }
 
     fun unlockScreen() {
-        locked = false
+        lockedState.value = false
         hideUnlockButton()
         activity.requestedOrientation = orientationBeforeLock
         orientationListener.enable()
@@ -736,38 +738,43 @@ fun PlayerScreen(
     val hardwareLabel = stringResource(R.string.menu_item_hardware_decoding)
     val softwareLabel = stringResource(R.string.menu_item_software_decoding)
 
-    // 选中轨快照已在上面读取（供信息面板模型作 key 使用）。
-    val audioTracks = mediaSource?.let { source ->
-        val selected = trackSelection?.audioStream ?: source.audioStreams.firstOrNull()
-        source.audioStreams.map { stream ->
-            AudioTrackItem(
-                index = stream.index,
-                title = formatStreamTitle(stream.displayTitle, stream.language, stream.codec),
-                selected = stream === selected,
-            )
-        }
-    }.orEmpty()
-
-    val subtitleTracks = mediaSource?.let { source ->
-        buildList {
-            add(
-                SubtitleTrackItem(
-                    index = -1,
-                    title = noneLabel,
-                    selected = trackSelection?.subtitleStream == null,
-                ),
-            )
-            source.subtitleStreams.forEach { stream ->
-                add(
-                    SubtitleTrackItem(
-                        index = stream.index,
-                        title = formatStreamTitle(stream.displayTitle, stream.language, stream.codec),
-                        selected = stream === trackSelection?.subtitleStream,
-                    ),
+    // 选中轨快照已在上面读取（供信息面板模型作 key 使用）。轨道列表只在媒体源或选中轨
+    // 变化时重建，不再随着播放器其他无关状态的重组反复分配。
+    val audioTracks = remember(mediaSource, trackSelection) {
+        mediaSource?.let { source ->
+            val selected = trackSelection?.audioStream ?: source.audioStreams.firstOrNull()
+            source.audioStreams.map { stream ->
+                AudioTrackItem(
+                    index = stream.index,
+                    title = formatStreamTitle(stream.displayTitle, stream.language, stream.codec),
+                    selected = stream === selected,
                 )
             }
-        }
-    }.orEmpty()
+        }.orEmpty()
+    }
+
+    val subtitleTracks = remember(mediaSource, trackSelection, noneLabel) {
+        mediaSource?.let { source ->
+            buildList {
+                add(
+                    SubtitleTrackItem(
+                        index = -1,
+                        title = noneLabel,
+                        selected = trackSelection?.subtitleStream == null,
+                    ),
+                )
+                source.subtitleStreams.forEach { stream ->
+                    add(
+                        SubtitleTrackItem(
+                            index = stream.index,
+                            title = formatStreamTitle(stream.displayTitle, stream.language, stream.codec),
+                            selected = stream === trackSelection?.subtitleStream,
+                        ),
+                    )
+                }
+            }
+        }.orEmpty()
+    }
 
     val speeds = remember(playbackSpeed) {
         SPEED_MENU_STEPS.map { step -> SpeedItem(speed = step, selected = step == playbackSpeed) }
@@ -886,7 +893,7 @@ fun PlayerScreen(
     // edge to edge. The video surface deliberately does not follow this any more - see the
     // AndroidView below.
     val playerViewPadding =
-        if (isLandscapeConfiguration || isFullscreen) PaddingValues(0.dp) else systemBarsPadding
+        if (isLandscapeConfiguration || isFullscreen) ZeroPadding else systemBarsPadding
 
     // endregion
 
@@ -907,7 +914,7 @@ fun PlayerScreen(
         volumeTextFormat = volumeTextFormat,
         brightnessTextFormat = brightnessTextFormat,
         isLandscape = { isLandscapeOrientation() },
-        isLocked = { locked },
+        isLocked = { lockedState.value },
         getPlayer = { viewModel.playerOrNull },
         onToggleControls = { toggleControls() },
         onPeekUnlockButton = { peekUnlockButton() },
@@ -952,6 +959,12 @@ fun PlayerScreen(
         exclusionSizeHorizontalPx = exclusionSizeHorizontalPx,
     )
 
+    // 手势 seek HUD 是否打开只取决于 seekIndicator 是否为 null：派生状态把「每个触摸事件
+    // 都换新值」收窄成布尔翻转，加载浮层读取它时不会在手势拖动期间被逐事件失效。
+    val seekHudVisibleState = remember(gestureHandler) {
+        derivedStateOf { gestureHandler.seekIndicator != null }
+    }
+
     // endregion
 
     // Configuration changes (orientation): fullscreen state + zoom mode
@@ -969,7 +982,7 @@ fun PlayerScreen(
     fun handlePlayerBack() {
         // 分支顺序与互斥规则搬进 PlayerPanelArbitration；本屏只提供锁屏与退出的具体动作。
         panels.handleBack(
-            locked = locked,
+            locked = lockedState.value,
             onPeekUnlock = ::peekUnlockButton,
             onClose = ::closePlayer,
         )
@@ -1065,51 +1078,12 @@ fun PlayerScreen(
 
         // Overlay layer for the unlock entry. Uses the same content padding as the controls so
         // a landscape display cutout cannot clip the only way out of the locked state.
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .padding(controlsPadding),
-        ) {
-            // Unlock screen button
-            AnimatedVisibility(
-                visible = unlockButtonVisible,
-                enter = fadeIn(tween(CONTROLS_FADE_IN_MS)) +
-                    scaleIn(tween(CONTROLS_FADE_IN_MS), initialScale = 0.94f),
-                exit = fadeOut(tween(CONTROLS_FADE_OUT_MS)) +
-                    scaleOut(tween(CONTROLS_FADE_OUT_MS), targetScale = 0.96f),
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(start = 12.dp, top = 48.dp, end = 12.dp),
-            ) {
-                // 只画一个图标时用户要猜「这是不是解锁」；带上文字，并与其他浮层共用玻璃卡片。
-                Row(
-                    modifier = Modifier
-                        .playerGlass(RoundedCornerShape(12.dp))
-                        // 让按下的 ripple 也止步于圆角，而不是在圆角外面露出一圈方形水波
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable(role = Role.Button) { unlockScreen() }
-                        // 20dp 图标加上下 12dp 内边距只有 44dp，补到 48dp 最小触控目标。
-                        // 顺序必须是 heightIn 在外、padding 在内，否则 48dp 是内容高度、再加 24 会变成 72。
-                        .heightIn(min = 48.dp)
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_screen_unlock_white_24dp),
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp),
-                        tint = PlayerGlassIconTint,
-                    )
-                    Text(
-                        text = stringResource(R.string.playback_unlock_screen),
-                        color = PlayerGlassTextPrimary,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                    )
-                }
-            }
-        }
+        // 显隐状态在 UnlockButtonLayer 内部读取：锁屏后按钮的淡入/自动隐藏只重组这一层。
+        UnlockButtonLayer(
+            visible = unlockButtonVisibleState,
+            controlsPadding = controlsPadding,
+            onUnlock = ::unlockScreen,
+        )
 
         // Controls
         // 控件层：整层淡入淡出。自动收起、点按收起、起播完成后的收起共用同一条
@@ -1293,7 +1267,7 @@ fun PlayerScreen(
         SkipMediaSegmentLayer(
             viewModel = viewModel,
             controlsPadding = controlsPadding,
-            locked = locked,
+            locked = lockedState,
         )
 
         // 加载浮层：转圈、阶段文案与兜底操作都由 PlayerLoadingLayer 自己渲染，
@@ -1306,7 +1280,7 @@ fun PlayerScreen(
             // 传函数而不是 Boolean：手势拖动期间 seekIndicator 每个触摸事件都会变，在
             // PlayerScreen 顶层读它会把整屏（控件栏、面板、AndroidView 的 update lambda）
             // 按手势帧率一起重组；读取点留在浮层自己的作用域里（同 PlayerProgressSlot）。
-            seekHudVisible = { gestureHandler.seekIndicator != null },
+            seekHudVisible = { seekHudVisibleState.value },
             onRetry = {
                 loadingAttempt++
                 viewModel.retryPlayback()
@@ -1315,18 +1289,17 @@ fun PlayerScreen(
         )
 
         // 播放失败卡片：盖住控件栏（此时也点不动它们），只留「重试 / 返回」两条出路。
-        playbackFailure?.let { failure ->
-            PlaybackErrorCard(
-                message = stringResource(failure.messageRes),
-                onRetry = {
-                    playbackFailure = null
-                    scope.launch {
-                        startPlayback(failure.request, failure.maxStreamingBitrateOverride)
-                    }
-                },
-                onExit = { closePlayer() },
-            )
-        }
+        // 状态读取收在 PlaybackFailureLayer 内部，不绑在整屏重组上。
+        PlaybackFailureLayer(
+            failureState = playbackFailureState,
+            onRetry = { failure ->
+                playbackFailureState.value = null
+                scope.launch {
+                    startPlayback(failure.request, failure.maxStreamingBitrateOverride)
+                }
+            },
+            onExit = { closePlayer() },
+        )
 
         // Panels are drawn last so they stay above the controls layer: their cards must not
         // be covered by the title bar / control bar. Their own bounds match the controls
@@ -1391,106 +1364,207 @@ fun PlayerScreen(
         }
 
         // 移动网络播放确认：默认推荐低码率播放，也可选择继续原画质或取消（退出播放器返回网页）。
-        pendingMobileDataRequest?.let { request ->
-            val mobileDataBitrate = appPreferences.mobileDataMaxBitrate
-            // 每次弹窗都从未勾选开始，不沿用上一次的选择。
-            var dontAskAgain by remember(request) { mutableStateOf(false) }
-            val qualityLabel = stringResource(
-                when (mobileDataBitrate) {
-                    Constants.MOBILE_DATA_BITRATE_480P -> R.string.mobile_data_bitrate_480p
-                    Constants.MOBILE_DATA_BITRATE_1080P -> R.string.mobile_data_bitrate_1080p
-                    else -> R.string.mobile_data_bitrate_720p
-                },
-            )
-            Dialog(
-                // 三个选项都是「是否开始播放」的明确决策：误触外部或按返回不应等同于取消播放。
-                onDismissRequest = {},
-                properties = DialogProperties(
-                    dismissOnBackPress = false,
-                    dismissOnClickOutside = false,
-                ),
-            ) {
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    shape = RoundedCornerShape(28.dp),
+        // 状态读取收在 MobileDataRequestDialogLayer 内部，不绑在整屏重组上。
+        MobileDataRequestDialogLayer(
+            requestState = pendingMobileDataRequestState,
+            appPreferences = appPreferences,
+            onStartPlayback = { request, bitrate ->
+                scope.launch { startPlayback(request, bitrate) }
+            },
+            onCancel = { closePlayer() },
+        )
+    }
+}
+
+/**
+ * 移动网络播放确认弹窗：默认推荐低码率播放，也可选择继续原画质或取消。
+ *
+ * 请求状态的读取收在这里，弹窗关闭（状态置空）不会让整块播放器画面重组。
+ */
+@Suppress("LongMethod")
+@Composable
+private fun MobileDataRequestDialogLayer(
+    requestState: MutableState<PlaybackRequest?>,
+    appPreferences: AppPreferences,
+    onStartPlayback: (PlaybackRequest, Int?) -> Unit,
+    onCancel: () -> Unit,
+) {
+    val request = requestState.value ?: return
+    val mobileDataBitrate = appPreferences.mobileDataMaxBitrate
+    // 每次弹窗都从未勾选开始，不沿用上一次的选择。
+    var dontAskAgain by remember(request) { mutableStateOf(false) }
+    val qualityLabel = stringResource(
+        when (mobileDataBitrate) {
+            Constants.MOBILE_DATA_BITRATE_480P -> R.string.mobile_data_bitrate_480p
+            Constants.MOBILE_DATA_BITRATE_1080P -> R.string.mobile_data_bitrate_1080p
+            else -> R.string.mobile_data_bitrate_720p
+        },
+    )
+    Dialog(
+        // 三个选项都是「是否开始播放」的明确决策：误触外部或按返回不应等同于取消播放。
+        onDismissRequest = {},
+        properties = DialogProperties(
+            dismissOnBackPress = false,
+            dismissOnClickOutside = false,
+        ),
+    ) {
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shape = RoundedCornerShape(28.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 420.dp),
+        ) {
+            Column(modifier = Modifier.padding(24.dp)) {
+                Text(
+                    text = stringResource(R.string.mobile_data_playback_dialog_title),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    style = MaterialTheme.typography.headlineSmall,
+                )
+                Text(
+                    text = stringResource(
+                        R.string.mobile_data_playback_dialog_message,
+                        qualityLabel,
+                        formatDataPerMinute(mobileDataBitrate),
+                    ),
+                    modifier = Modifier.padding(top = 12.dp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                // 「不再提示」写回设置里的同一个开关，而不是只在本次弹窗里藏起来：
+                // 设置页还能再打开，用户下次遇到时也有据可查。
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .padding(top = 8.dp)
+                        .clickable { dontAskAgain = !dontAskAgain },
+                ) {
+                    Checkbox(
+                        checked = dontAskAgain,
+                        onCheckedChange = null,
+                    )
+                    Text(
+                        text = stringResource(R.string.mobile_data_playback_dont_ask_again),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+                // 竖排按钮：三个 TextButton 平铺时看起来同等重要，窄屏还会换行挤压。
+                Button(
+                    onClick = {
+                        requestState.value = null
+                        if (dontAskAgain) appPreferences.mobileDataPlaybackPrompt = false
+                        onStartPlayback(request, mobileDataBitrate)
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .widthIn(max = 420.dp),
+                        .padding(top = 24.dp),
                 ) {
-                    Column(modifier = Modifier.padding(24.dp)) {
-                        Text(
-                            text = stringResource(R.string.mobile_data_playback_dialog_title),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            style = MaterialTheme.typography.headlineSmall,
-                        )
-                        Text(
-                            text = stringResource(
-                                R.string.mobile_data_playback_dialog_message,
-                                qualityLabel,
-                                formatDataPerMinute(mobileDataBitrate),
-                            ),
-                            modifier = Modifier.padding(top = 12.dp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        // 「不再提示」写回设置里的同一个开关，而不是只在本次弹窗里藏起来：
-                        // 设置页还能再打开，用户下次遇到时也有据可查。
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .padding(top = 8.dp)
-                                .clickable { dontAskAgain = !dontAskAgain },
-                        ) {
-                            Checkbox(
-                                checked = dontAskAgain,
-                                onCheckedChange = null,
-                            )
-                            Text(
-                                text = stringResource(R.string.mobile_data_playback_dont_ask_again),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                        }
-                        // 竖排按钮：三个 TextButton 平铺时看起来同等重要，窄屏还会换行挤压。
-                        Button(
-                            onClick = {
-                                pendingMobileDataRequest = null
-                                if (dontAskAgain) appPreferences.mobileDataPlaybackPrompt = false
-                                scope.launch { startPlayback(request, mobileDataBitrate) }
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 24.dp),
-                        ) {
-                            Text(stringResource(R.string.mobile_data_playback_play_low_bitrate))
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                pendingMobileDataRequest = null
-                                if (dontAskAgain) appPreferences.mobileDataPlaybackPrompt = false
-                                scope.launch { startPlayback(request, null) }
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 8.dp),
-                        ) {
-                            Text(stringResource(R.string.mobile_data_playback_play_original))
-                        }
-                        TextButton(
-                            onClick = {
-                                pendingMobileDataRequest = null
-                                closePlayer()
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 4.dp),
-                        ) {
-                            Text(stringResource(R.string.mobile_data_playback_cancel))
-                        }
-                    }
+                    Text(stringResource(R.string.mobile_data_playback_play_low_bitrate))
+                }
+                OutlinedButton(
+                    onClick = {
+                        requestState.value = null
+                        if (dontAskAgain) appPreferences.mobileDataPlaybackPrompt = false
+                        onStartPlayback(request, null)
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp),
+                ) {
+                    Text(stringResource(R.string.mobile_data_playback_play_original))
+                }
+                TextButton(
+                    onClick = {
+                        requestState.value = null
+                        onCancel()
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                ) {
+                    Text(stringResource(R.string.mobile_data_playback_cancel))
                 }
             }
         }
+    }
+}
+
+/**
+ * 锁屏后的解锁按钮层。
+ *
+ * 显隐状态收在这一层里读：锁屏后按钮的淡入与自动隐藏只重组这一层，不会牵动整屏。
+ */
+@Composable
+private fun UnlockButtonLayer(
+    visible: State<Boolean>,
+    controlsPadding: PaddingValues,
+    onUnlock: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(controlsPadding),
+    ) {
+        // Unlock screen button
+        AnimatedVisibility(
+            visible = visible.value,
+            enter = fadeIn(tween(CONTROLS_FADE_IN_MS)) +
+                scaleIn(tween(CONTROLS_FADE_IN_MS), initialScale = 0.94f),
+            exit = fadeOut(tween(CONTROLS_FADE_OUT_MS)) +
+                scaleOut(tween(CONTROLS_FADE_OUT_MS), targetScale = 0.96f),
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(start = 12.dp, top = 48.dp, end = 12.dp),
+        ) {
+            // 只画一个图标时用户要猜「这是不是解锁」；带上文字，并与其他浮层共用玻璃卡片。
+            Row(
+                modifier = Modifier
+                    .playerGlass(RoundedCornerShape(12.dp))
+                    // 让按下的 ripple 也止步于圆角，而不是在圆角外面露出一圈方形水波
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(role = Role.Button) { onUnlock() }
+                    // 20dp 图标加上下 12dp 内边距只有 44dp，补到 48dp 最小触控目标。
+                    // 顺序必须是 heightIn 在外、padding 在内，否则 48dp 是内容高度、再加 24 会变成 72。
+                    .heightIn(min = 48.dp)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_screen_unlock_white_24dp),
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                    tint = PlayerGlassIconTint,
+                )
+                Text(
+                    text = stringResource(R.string.playback_unlock_screen),
+                    color = PlayerGlassTextPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 播放失败卡片层。
+ *
+ * 失败状态的读取收在这里：失败卡片的出现/消失只重组这一层，不绑在整屏重组上。
+ */
+@Composable
+private fun PlaybackFailureLayer(
+    failureState: State<PlaybackFailure?>,
+    onRetry: (PlaybackFailure) -> Unit,
+    onExit: () -> Unit,
+) {
+    failureState.value?.let { failure ->
+        PlaybackErrorCard(
+            message = stringResource(failure.messageRes),
+            onRetry = { onRetry(failure) },
+            onExit = onExit,
+        )
     }
 }
 
@@ -1504,7 +1578,7 @@ fun PlayerScreen(
 private fun SkipMediaSegmentLayer(
     viewModel: PlayerViewModel,
     controlsPadding: PaddingValues,
-    locked: Boolean,
+    locked: State<Boolean>,
 ) {
     val activeSkipSegment by viewModel.activeAskToSkipSegment.collectAsStateWithLifecycle()
     Box(
@@ -1513,7 +1587,7 @@ private fun SkipMediaSegmentLayer(
             .padding(controlsPadding),
     ) {
         AnimatedVisibility(
-            visible = activeSkipSegment != null && !locked,
+            visible = activeSkipSegment != null && !locked.value,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier

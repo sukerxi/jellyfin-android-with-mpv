@@ -97,6 +97,7 @@ private val ControlsScrimBrush = Brush.verticalGradient(
 private val ControlsText = Color.White
 private val ChapterMarkingWatched = Color(0xFF00A4DC)
 private val ChapterMarkingUnwatched = Color(0xFF333333)
+private const val MILLIS_PER_SECOND = 1000L
 
 /**
  * 控件栏渲染所需的低频状态。
@@ -482,38 +483,44 @@ private fun TopBar(
                 iconRes = R.drawable.ic_more_vert_white_24dp,
                 contentDescription = stringResource(R.string.playback_more),
             )
-            MoreMenu(
-                expanded = menus.expanded.value == PlayerMenuType.MORE,
-                qualityLabel = qualityLabel.takeIf { state.qualityAvailable },
-                decoderLabel = decoderLabel,
-                playbackStatusLabel = state.playbackStatusLabel,
-                compareAvailable = state.mpvCompareEnabled,
-                playbackGroup = playbackGroup,
-                onOpenQuality = { actions.onMenuExpand(PlayerMenuType.QUALITY) },
-                onOpenDecoder = { actions.onMenuExpand(PlayerMenuType.DECODER) },
-                onShowInfo = actions.onShowInfo,
-                onShowCompare = actions.onShowCompare,
-                onLockScreen = actions.onLockScreen,
-                onDismiss = { actions.onMenuExpand(null) },
-                modifier = Modifier.width(menuWidth),
-                offset = menuOffset,
-            )
-            QualityMenu(
-                expanded = menus.expanded.value == PlayerMenuType.QUALITY,
-                items = menus.qualities,
-                onSelect = actions.onQualitySelected,
-                onDismiss = { actions.onMenuExpand(null) },
-                modifier = Modifier.width(menuWidth),
-                offset = menuOffset,
-            )
-            DecoderMenu(
-                expanded = menus.expanded.value == PlayerMenuType.DECODER,
-                items = menus.decoders,
-                onSelect = actions.onDecoderSelected,
-                onDismiss = { actions.onMenuExpand(null) },
-                modifier = Modifier.width(menuWidth),
-                offset = menuOffset,
-            )
+            PlayerMenuSlot(menus.expanded, PlayerMenuType.MORE) { expanded ->
+                MoreMenu(
+                    expanded = expanded,
+                    qualityLabel = qualityLabel.takeIf { state.qualityAvailable },
+                    decoderLabel = decoderLabel,
+                    playbackStatusLabel = state.playbackStatusLabel,
+                    compareAvailable = state.mpvCompareEnabled,
+                    playbackGroup = playbackGroup,
+                    onOpenQuality = { actions.onMenuExpand(PlayerMenuType.QUALITY) },
+                    onOpenDecoder = { actions.onMenuExpand(PlayerMenuType.DECODER) },
+                    onShowInfo = actions.onShowInfo,
+                    onShowCompare = actions.onShowCompare,
+                    onLockScreen = actions.onLockScreen,
+                    onDismiss = { actions.onMenuExpand(null) },
+                    modifier = Modifier.width(menuWidth),
+                    offset = menuOffset,
+                )
+            }
+            PlayerMenuSlot(menus.expanded, PlayerMenuType.QUALITY) { expanded ->
+                QualityMenu(
+                    expanded = expanded,
+                    items = menus.qualities,
+                    onSelect = actions.onQualitySelected,
+                    onDismiss = { actions.onMenuExpand(null) },
+                    modifier = Modifier.width(menuWidth),
+                    offset = menuOffset,
+                )
+            }
+            PlayerMenuSlot(menus.expanded, PlayerMenuType.DECODER) { expanded ->
+                DecoderMenu(
+                    expanded = expanded,
+                    items = menus.decoders,
+                    onSelect = actions.onDecoderSelected,
+                    onDismiss = { actions.onMenuExpand(null) },
+                    modifier = Modifier.width(menuWidth),
+                    offset = menuOffset,
+                )
+            }
         }
     }
 }
@@ -591,13 +598,17 @@ fun PlayerProgressRow(
     val durationText = remember(durationKnown, durationMs) {
         if (durationKnown) formatTime(durationMs) else "--:--"
     }
+    // 时间文本以秒为粒度：200ms tick 中有 4 次秒数没变，不必重复 String.format。
+    val positionText = remember(effectivePositionMs / MILLIS_PER_SECOND) {
+        formatTime(effectivePositionMs)
+    }
 
     Row(
         modifier = modifier.padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = formatTime(effectivePositionMs),
+            text = positionText,
             color = ControlsText,
             fontSize = 14.sp,
             // 等宽数字：秒数每秒变化时文本宽度不抖，进度条两端不会跟着左右晃动。
@@ -769,12 +780,14 @@ private fun ClassicBottomBar(
                 contentDescription = stringResource(R.string.playback_audio_streams),
                 modifier = Modifier.fillMaxWidth(),
             )
-            AudioTracksMenu(
-                expanded = menus.expanded.value == PlayerMenuType.AUDIO,
-                items = menus.audioTracks,
-                onSelect = actions.onAudioTrackSelected,
-                onDismiss = { actions.onMenuExpand(null) },
-            )
+            PlayerMenuSlot(menus.expanded, PlayerMenuType.AUDIO) { expanded ->
+                AudioTracksMenu(
+                    expanded = expanded,
+                    items = menus.audioTracks,
+                    onSelect = actions.onAudioTrackSelected,
+                    onDismiss = { actions.onMenuExpand(null) },
+                )
+            }
         }
         if (state.subtitleCount > 0) {
             PlayerMenuAnchor(
@@ -794,12 +807,14 @@ private fun ClassicBottomBar(
                     contentDescription = stringResource(R.string.playback_subtitles),
                     modifier = Modifier.fillMaxWidth(),
                 )
-                SubtitleTracksMenu(
-                    expanded = menus.expanded.value == PlayerMenuType.SUBTITLES,
-                    items = menus.subtitleTracks,
-                    onSelect = actions.onSubtitleTrackSelected,
-                    onDismiss = { actions.onMenuExpand(null) },
-                )
+                PlayerMenuSlot(menus.expanded, PlayerMenuType.SUBTITLES) { expanded ->
+                    SubtitleTracksMenu(
+                        expanded = expanded,
+                        items = menus.subtitleTracks,
+                        onSelect = actions.onSubtitleTrackSelected,
+                        onDismiss = { actions.onMenuExpand(null) },
+                    )
+                }
             }
         }
         PlayerMenuAnchor(
@@ -812,12 +827,14 @@ private fun ClassicBottomBar(
                 contentDescription = stringResource(R.string.playback_speed),
                 modifier = Modifier.fillMaxWidth(),
             )
-            SpeedMenu(
-                expanded = menus.expanded.value == PlayerMenuType.SPEED,
-                items = menus.speeds,
-                onSelect = actions.onSpeedSelected,
-                onDismiss = { actions.onMenuExpand(null) },
-            )
+            PlayerMenuSlot(menus.expanded, PlayerMenuType.SPEED) { expanded ->
+                SpeedMenu(
+                    expanded = expanded,
+                    items = menus.speeds,
+                    onSelect = actions.onSpeedSelected,
+                    onDismiss = { actions.onMenuExpand(null) },
+                )
+            }
         }
         if (state.queueSize > 1) {
             PlayerMenuAnchor(modifier = Modifier.weight(1f)) {
@@ -940,12 +957,14 @@ private fun CompactBottomBar(
                 iconRes = R.drawable.ic_music_note_outline_white_24dp,
                 contentDescription = stringResource(R.string.playback_audio_streams),
             )
-            AudioTracksMenu(
-                expanded = menus.expanded.value == PlayerMenuType.AUDIO,
-                items = menus.audioTracks,
-                onSelect = actions.onAudioTrackSelected,
-                onDismiss = { actions.onMenuExpand(null) },
-            )
+            PlayerMenuSlot(menus.expanded, PlayerMenuType.AUDIO) { expanded ->
+                AudioTracksMenu(
+                    expanded = expanded,
+                    items = menus.audioTracks,
+                    onSelect = actions.onAudioTrackSelected,
+                    onDismiss = { actions.onMenuExpand(null) },
+                )
+            }
         }
         if (state.subtitleCount > 0) {
             PlayerMenuAnchor(
@@ -963,12 +982,14 @@ private fun CompactBottomBar(
                     },
                     contentDescription = stringResource(R.string.playback_subtitles),
                 )
-                SubtitleTracksMenu(
-                    expanded = menus.expanded.value == PlayerMenuType.SUBTITLES,
-                    items = menus.subtitleTracks,
-                    onSelect = actions.onSubtitleTrackSelected,
-                    onDismiss = { actions.onMenuExpand(null) },
-                )
+                PlayerMenuSlot(menus.expanded, PlayerMenuType.SUBTITLES) { expanded ->
+                    SubtitleTracksMenu(
+                        expanded = expanded,
+                        items = menus.subtitleTracks,
+                        onSelect = actions.onSubtitleTrackSelected,
+                        onDismiss = { actions.onMenuExpand(null) },
+                    )
+                }
             }
         }
         if (landscape) {
@@ -981,12 +1002,14 @@ private fun CompactBottomBar(
                     iconRes = R.drawable.ic_slow_motion_video_white_24dp,
                     contentDescription = stringResource(R.string.playback_speed),
                 )
-                SpeedMenu(
-                    expanded = menus.expanded.value == PlayerMenuType.SPEED,
-                    items = menus.speeds,
-                    onSelect = actions.onSpeedSelected,
-                    onDismiss = { actions.onMenuExpand(null) },
-                )
+                PlayerMenuSlot(menus.expanded, PlayerMenuType.SPEED) { expanded ->
+                    SpeedMenu(
+                        expanded = expanded,
+                        items = menus.speeds,
+                        onSelect = actions.onSpeedSelected,
+                        onDismiss = { actions.onMenuExpand(null) },
+                    )
+                }
             }
         }
         // 「选集」竖屏也留在底排：追剧时换集是高频操作，藏进右上角菜单要多点一次。

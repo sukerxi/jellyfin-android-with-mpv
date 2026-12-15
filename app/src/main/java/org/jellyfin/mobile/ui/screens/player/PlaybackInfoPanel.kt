@@ -33,6 +33,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -134,44 +136,59 @@ private data class PlaybackInfoLabels(
     val externalPlayer: String,
 )
 
+/**
+ * 信息面板的本地化文案集合。
+ *
+ * 整组文案（29 条字符串 + 转码原因映射表）在宿主每次重组时都会被调用，之前每次都要
+ * 重新查资源、重建映射；现在按资源/配置 remember 一次，播放页因控件显隐、暂停等引发的
+ * 重组不再重复做这件事。
+ */
 @Composable
-private fun rememberPlaybackInfoLabels(): PlaybackInfoLabels = PlaybackInfoLabels(
-    sectionOverview = stringResource(R.string.playback_info_section_overview),
-    sectionMedia = stringResource(R.string.playback_info_section_media),
-    sectionVideo = stringResource(R.string.playback_info_video),
-    sectionAudio = stringResource(R.string.playback_info_audio),
-    sectionSubtitle = stringResource(R.string.playback_info_subtitle),
-    labelPlayMethod = stringResource(R.string.playback_info_label_play_method),
-    playMethodDirectPlay = stringResource(R.string.playback_info_play_method_direct_play),
-    playMethodDirectStream = stringResource(R.string.playback_info_play_method_direct_stream),
-    playMethodTranscode = stringResource(R.string.playback_info_play_method_transcode),
-    labelEngine = stringResource(R.string.playback_info_label_engine),
-    labelTranscodeReason = stringResource(R.string.playback_info_label_transcode_reason),
-    transcodeReasonUnknown = stringResource(R.string.playback_info_transcode_reason_unknown),
-    transcodeReasonTexts = buildMap {
-        TranscodeReason.entries.forEach { reason ->
-            TranscodeReasonFormatter.labelResOrNull(reason)?.let { res -> put(reason, stringResource(res)) }
-        }
-    },
-    nativeAssRendering = stringResource(R.string.playback_info_native_ass_rendering),
-    labelSpeed = stringResource(R.string.playback_info_label_speed),
-    labelBitrateLimit = stringResource(R.string.playback_info_label_bitrate_limit),
-    labelContainer = stringResource(R.string.playback_info_label_container),
-    labelFileSize = stringResource(R.string.playback_info_label_file_size),
-    labelTotalBitrate = stringResource(R.string.playback_info_label_total_bitrate),
-    labelBitrate = stringResource(R.string.playback_info_label_bitrate),
-    labelAspectRatio = stringResource(R.string.playback_info_label_aspect_ratio),
-    labelLanguage = stringResource(R.string.playback_info_label_language),
-    labelTrack = stringResource(R.string.playback_info_label_track),
-    off = stringResource(R.string.playback_info_off),
-    interlaced = stringResource(R.string.playback_info_chip_interlaced),
-    external = stringResource(R.string.playback_info_chip_external),
-    forced = stringResource(R.string.playback_info_chip_forced),
-    default = stringResource(R.string.playback_info_chip_default),
-    hardwareDecoding = stringResource(R.string.menu_item_hardware_decoding),
-    softwareDecoding = stringResource(R.string.menu_item_software_decoding),
-    externalPlayer = stringResource(R.string.video_player_external),
-)
+private fun rememberPlaybackInfoLabels(): PlaybackInfoLabels {
+    val resources = LocalContext.current.resources
+    val configuration = LocalConfiguration.current
+    return remember(resources, configuration) {
+        PlaybackInfoLabels(
+            sectionOverview = resources.getString(R.string.playback_info_section_overview),
+            sectionMedia = resources.getString(R.string.playback_info_section_media),
+            sectionVideo = resources.getString(R.string.playback_info_video),
+            sectionAudio = resources.getString(R.string.playback_info_audio),
+            sectionSubtitle = resources.getString(R.string.playback_info_subtitle),
+            labelPlayMethod = resources.getString(R.string.playback_info_label_play_method),
+            playMethodDirectPlay = resources.getString(R.string.playback_info_play_method_direct_play),
+            playMethodDirectStream = resources.getString(R.string.playback_info_play_method_direct_stream),
+            playMethodTranscode = resources.getString(R.string.playback_info_play_method_transcode),
+            labelEngine = resources.getString(R.string.playback_info_label_engine),
+            labelTranscodeReason = resources.getString(R.string.playback_info_label_transcode_reason),
+            transcodeReasonUnknown = resources.getString(R.string.playback_info_transcode_reason_unknown),
+            transcodeReasonTexts = buildMap {
+                TranscodeReason.entries.forEach { reason ->
+                    TranscodeReasonFormatter.labelResOrNull(reason)?.let { res ->
+                        put(reason, resources.getString(res))
+                    }
+                }
+            },
+            nativeAssRendering = resources.getString(R.string.playback_info_native_ass_rendering),
+            labelSpeed = resources.getString(R.string.playback_info_label_speed),
+            labelBitrateLimit = resources.getString(R.string.playback_info_label_bitrate_limit),
+            labelContainer = resources.getString(R.string.playback_info_label_container),
+            labelFileSize = resources.getString(R.string.playback_info_label_file_size),
+            labelTotalBitrate = resources.getString(R.string.playback_info_label_total_bitrate),
+            labelBitrate = resources.getString(R.string.playback_info_label_bitrate),
+            labelAspectRatio = resources.getString(R.string.playback_info_label_aspect_ratio),
+            labelLanguage = resources.getString(R.string.playback_info_label_language),
+            labelTrack = resources.getString(R.string.playback_info_label_track),
+            off = resources.getString(R.string.playback_info_off),
+            interlaced = resources.getString(R.string.playback_info_chip_interlaced),
+            external = resources.getString(R.string.playback_info_chip_external),
+            forced = resources.getString(R.string.playback_info_chip_forced),
+            default = resources.getString(R.string.playback_info_chip_default),
+            hardwareDecoding = resources.getString(R.string.menu_item_hardware_decoding),
+            softwareDecoding = resources.getString(R.string.menu_item_software_decoding),
+            externalPlayer = resources.getString(R.string.video_player_external),
+        )
+    }
+}
 
 /**
  * 依据当前 mediaSource 构建信息面板模型（逻辑与原 rebuildPlaybackInfo 一致）。
