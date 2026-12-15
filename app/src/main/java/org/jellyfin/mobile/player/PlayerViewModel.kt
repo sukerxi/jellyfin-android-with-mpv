@@ -201,6 +201,17 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
     private var fallbackPreferExtensionRenderers = false
     private var playSpeed = 1f
 
+    /**
+     * 用户选定的播放倍速（不含长按临时倍速）。
+     *
+     * `player.playbackParameters` 不是 Compose 可观察状态：界面只读它的话，在倍速菜单里选完
+     * 一档后播放器虽然变了，但倍速菜单的选中项、状态摘要与「播放信息」面板都停留在旧值，
+     * 要等到别的状态变化让整屏重组才刷新（重开菜单甚至仍停在上一档）。这里由写入倍速的
+     * 唯一入口同步发布，长按临时倍速不写入（那档由手势角标单独说明）。
+     */
+    private val _playbackSpeed = MutableStateFlow(1f)
+    val playbackSpeed: StateFlow<Float> = _playbackSpeed.asStateFlow()
+
     private var progressUpdateJob: Job? = null
     private var chapterMarkingUpdateJob: Job? = null
     private var skipMediaSegmentUpdateJob: Job? = null
@@ -519,6 +530,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         // player is not muted by [pauseInBackground].
         closedByUser = false
         fallbackPreferExtensionRenderers = preferExtensionRenderers
+        // A fresh player starts at 1x again: keep the observable speed (and the long-press
+        // restore target) in sync with what the new player will actually play at.
+        playSpeed = 1f
+        _playbackSpeed.value = 1f
 
         // Each player gets a collector of its own, and it is recorded only once the player
         // actually attached it: an engine build that throws must not leave the ViewModel
@@ -1201,6 +1216,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         val parameters = player.playbackParameters
         if (parameters.speed != speed) {
             player.playbackParameters = parameters.withSpeed(speed)
+            _playbackSpeed.value = speed
             return true
         }
         return false
@@ -1213,7 +1229,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         val player = playerOrNull ?: return false
         val parameters = player.playbackParameters
         playSpeed = parameters.speed
-        return setPlaybackSpeed(speed)
+        // 临时倍速不写 [_playbackSpeed]：菜单与状态摘要显示的是用户选定的倍速，
+        // 长按期间的倍速由手势角标单独说明；松手后 setPlaybackSpeed(playSpeed) 统一还原。
+        if (parameters.speed == speed) return false
+        player.playbackParameters = parameters.withSpeed(speed)
+        return true
     }
 
     /**

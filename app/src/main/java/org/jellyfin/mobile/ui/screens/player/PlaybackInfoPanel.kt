@@ -46,6 +46,7 @@ import org.jellyfin.mobile.app.AppPreferences
 import org.jellyfin.mobile.player.mpv.MpvPlayer
 import org.jellyfin.mobile.player.source.JellyfinMediaSource
 import org.jellyfin.mobile.player.source.RemoteJellyfinMediaSource
+import org.jellyfin.mobile.player.source.TrackSelectionSnapshot
 import org.jellyfin.mobile.player.source.TranscodeReasonFormatter
 import org.jellyfin.mobile.player.ui.DecoderType
 import org.jellyfin.mobile.utils.format.formatFileSize
@@ -174,6 +175,11 @@ private fun rememberPlaybackInfoLabels(): PlaybackInfoLabels = PlaybackInfoLabel
 
 /**
  * 依据当前 mediaSource 构建信息面板模型（逻辑与原 rebuildPlaybackInfo 一致）。
+ *
+ * @param playbackSpeed 当前用户倍速。[Player.getPlaybackParameters] 不是快照状态，必须由调用方
+ *   以可观察值传入并参与 [remember] 的 key，否则改倍速后已打开的面板会一直显示旧值。
+ * @param trackSelection 当前选中轨快照。切音轨 / 字幕轨后由它触发重建；`mediaSource` 对象
+ *   本身不变（选中轨存在额外的 StateFlow 里），只以 `mediaSource` 为 key 会拿到过期模型。
  */
 @Composable
 fun rememberPlaybackInfoModel(
@@ -182,18 +188,28 @@ fun rememberPlaybackInfoModel(
     decoderType: DecoderType?,
     appPreferences: AppPreferences,
     transcodeReasons: List<TranscodeReason> = emptyList(),
+    playbackSpeed: Float,
+    trackSelection: TrackSelectionSnapshot? = null,
 ): PlaybackInfoModel {
     val labels = rememberPlaybackInfoLabels()
-    return remember(mediaSource, player, decoderType, labels, transcodeReasons) {
+    return remember(mediaSource, player, decoderType, labels, transcodeReasons, playbackSpeed, trackSelection) {
         if (mediaSource == null) {
             PlaybackInfoModel(itemName = null, sections = emptyList())
         } else {
-            buildPlaybackInfoModel(mediaSource, player, decoderType, appPreferences, labels, transcodeReasons)
+            buildPlaybackInfoModel(
+                mediaSource = mediaSource,
+                player = player,
+                decoderType = decoderType,
+                appPreferences = appPreferences,
+                labels = labels,
+                transcodeReasons = transcodeReasons,
+                playbackSpeed = playbackSpeed,
+            )
         }
     }
 }
 
-@Suppress("LongMethod")
+@Suppress("LongParameterList")
 private fun buildPlaybackInfoModel(
     mediaSource: JellyfinMediaSource,
     player: Player?,
@@ -201,6 +217,7 @@ private fun buildPlaybackInfoModel(
     appPreferences: AppPreferences,
     labels: PlaybackInfoLabels,
     transcodeReasons: List<TranscodeReason>,
+    playbackSpeed: Float,
 ): PlaybackInfoModel {
     val sections = mutableListOf<PlaybackInfoSection>()
     val itemName = mediaSource.item?.name?.takeUnless(String::isBlank)
@@ -220,8 +237,8 @@ private fun buildPlaybackInfoModel(
     buildEngineInfo(player, decoderType, mediaSource, appPreferences, labels).takeUnless(String::isBlank)?.let { engine ->
         overviewRows += PlaybackInfoRow(labels.labelEngine, engine)
     }
-    player?.playbackParameters?.speed
-        ?.takeIf { it != 1f }
+    playbackSpeed
+        .takeIf { it != 1f }
         ?.let { speed ->
             overviewRows += PlaybackInfoRow(labels.labelSpeed, "%.2fx".format(Locale.getDefault(), speed))
         }

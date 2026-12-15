@@ -2,6 +2,7 @@ package org.jellyfin.mobile.ui.screens.player
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.view.LayoutInflater
 import android.view.Window
@@ -126,7 +127,6 @@ import org.jellyfin.mobile.utils.Constants
 import org.jellyfin.mobile.utils.SmartOrientationListener
 import org.jellyfin.mobile.utils.extensions.isLandscape
 import org.jellyfin.mobile.utils.extensions.lockOrientation
-import org.jellyfin.mobile.utils.isAutoRotateOn
 import org.jellyfin.mobile.utils.koinInject
 import org.jellyfin.mobile.webapp.WebappFunctionChannel
 import org.jellyfin.sdk.model.api.BaseItemDto
@@ -225,6 +225,9 @@ fun PlayerScreen(
     val decoderType by viewModel.decoderType.observeAsState()
     val detectedDecoderType by viewModel.detectedDecoderType.observeAsState()
     val transcodeReasons by viewModel.transcodeReasons.observeAsState()
+    // 用户选定倍速（可观察）。倍速菜单选中态、状态摘要与信息面板都读它；直接读
+    // player.playbackParameters 会因为那不是快照状态而在选完倍速后停在旧档位。
+    val playbackSpeed by viewModel.playbackSpeed.collectAsStateWithLifecycle()
 
     // 播放进度 state：media3 官方 Compose 实现，替代原先手写的 200ms while(delay) 轮询。
     // 库内部按媒体时钟调度（播放 200ms tick / 暂停 1s / 非 READY 不调度），
@@ -262,6 +265,10 @@ fun PlayerScreen(
     val playerControlsLayout by appPreferences.playerControlsLayoutFlow
         .collectAsState(initial = appPreferences.playerControlsLayout)
     var locked by remember { mutableStateOf(false) }
+    // 锁屏前页面请求的方向。解锁时原样还回去：不能一律 UNSPECIFIED（会把横屏视频的
+    // SENSOR_LANDSCAPE 冲掉），也不能只在自动旋转开启时才还原（关着自动旋转的人会被
+    // 留在锁屏那一刻的方向上，手机竖回来画面还横着）。
+    var orientationBeforeLock by remember { mutableIntStateOf(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED) }
     /**
      * 播放失败的落地状态。非 null 时播放器停在原位显示错误卡片，而不是
      * "toast 一句然后被踢回网页"——后者让用户看不到原因，也没有重试入口。
@@ -461,6 +468,7 @@ fun PlayerScreen(
         locked = true
         controlsVisibility.setVisible(false)
         orientationListener.disable()
+        orientationBeforeLock = activity.requestedOrientation
         activity.lockOrientation()
         peekUnlockButton()
         // 锁定后控件与解锁按钮都会按超时消失；没有任何提示时用户会以为应用卡死或触控失灵。
@@ -473,9 +481,7 @@ fun PlayerScreen(
     fun unlockScreen() {
         locked = false
         hideUnlockButton()
-        if (activity.isAutoRotateOn()) {
-            activity.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        }
+        activity.requestedOrientation = orientationBeforeLock
         orientationListener.enable()
         showControls()
     }
@@ -651,6 +657,17 @@ fun PlayerScreen(
         }
     }
 
+    // 拖动进度条途中控件层被强制收起（锁屏、进入 PiP）时的兜底收尾。
+    // 控件层随 AnimatedVisibility 被移出组合后 DefaultTimeBar 的 onScrubStop 不会再来：
+    // 不清理的话 scrubPositionMs 一直非空，进度条钉在拖动位置，而且 isScrubbing 永真会让
+    // 自动隐藏从此失效。这里只清状态、不 seek —— 被中断的拖动不该改变播放位置。
+    LaunchedEffect(controlsVisible) {
+        if (!controlsVisible && scrubPositionMs != null) {
+            scrubPositionMs = null
+            trickplayHelper.onScrubStop()
+        }
+    }
+
     // Seek target hold-off: after a scrub-seek the progress bar keeps showing the target
     // position until the player's reported position reaches it. The official progress state
     // refreshes on POSITION_DISCONTINUITY, but mpv still reports the pre-seek time-pos until
@@ -689,12 +706,19 @@ fun PlayerScreen(
     val maxStreamingBitrate = (mediaSource as? RemoteJellyfinMediaSource)?.maxStreamingBitrate
     val effectiveDecoder = decoderType ?: detectedDecoderType
 
+    // 选中轨由 TrackSelectionSnapshot 发布：选中轨保存在 mediaSource 内部的 StateFlow 里，
+    // mediaSource 对象本身不变，所以信息面板模型必须把快照当 key 传进去，否则面板开着时
+    // 在底栏切了音轨/字幕，面板里的轨道信息会停在旧值。
+    val trackSelection = rememberTrackSelection(mediaSource)
+
     val infoModel = rememberPlaybackInfoModel(
         mediaSource = mediaSource,
         player = player,
         decoderType = effectiveDecoder,
         appPreferences = appPreferences,
         transcodeReasons = transcodeReasons.orEmpty(),
+        playbackSpeed = playbackSpeed,
+        trackSelection = trackSelection,
     )
 
     // 「播放信息」项自带状态：用户最关心的是画面有没有被服务端重新编码，直连也明确写出来。
@@ -712,9 +736,7 @@ fun PlayerScreen(
     val hardwareLabel = stringResource(R.string.menu_item_hardware_decoding)
     val softwareLabel = stringResource(R.string.menu_item_software_decoding)
 
-    // 选中轨由 TrackSelectionSnapshot 发布；读取快照即建立订阅，切轨后菜单选中态
-    // 立刻刷新，不再需要把当前选中轨塞进 remember 的 key。列表很短，按快照直接算。
-    val trackSelection = rememberTrackSelection(mediaSource)
+    // 选中轨快照已在上面读取（供信息面板模型作 key 使用）。
     val audioTracks = mediaSource?.let { source ->
         val selected = trackSelection?.audioStream ?: source.audioStreams.firstOrNull()
         source.audioStreams.map { stream ->
@@ -747,9 +769,8 @@ fun PlayerScreen(
         }
     }.orEmpty()
 
-    val currentSpeed = player?.playbackParameters?.speed ?: 1f
-    val speeds = remember(currentSpeed) {
-        SPEED_MENU_STEPS.map { step -> SpeedItem(speed = step, selected = step == currentSpeed) }
+    val speeds = remember(playbackSpeed) {
+        SPEED_MENU_STEPS.map { step -> SpeedItem(speed = step, selected = step == playbackSpeed) }
     }
 
     val qualities = remember(mediaSource, maxStreamingBitrate, autoLabel) {
@@ -1149,8 +1170,8 @@ fun PlayerScreen(
                             val current = activity.resources.configuration.orientation
                             activity.requestedOrientation = when (current) {
                                 Configuration.ORIENTATION_PORTRAIT ->
-                                    android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                                else -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                                else -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
                             }
                             // No need to call playerFullscreenHelper in this case,
                             // since the configuration change triggers updateFullscreenState.
@@ -1313,7 +1334,11 @@ fun PlayerScreen(
         // info card sits above the play button layer").
         // 读取点下沉到 PanelSlot 里：`if (infoPanelVisible)` 写在这个上千行的组合作用域中，
         // 一次开关面板就要整屏重组（实测那一帧 UI 线程 260ms 级）。Slot 只重组自己。
-        PanelSlot(visible = infoPanelVisibleState) {
+        PanelSlot(
+            visible = infoPanelVisibleState,
+            // 信息面板贴左上展开，缩放原点取左上角；与选集抽屉（右上）的展开方向相反。
+            transformOrigin = TransformOrigin(0f, 0f),
+        ) {
             PlaybackInfoPanel(
                 model = infoModel,
                 onDismiss = { panels.dismissInfo() },
@@ -1328,7 +1353,11 @@ fun PlayerScreen(
             )
         }
 
-        PanelSlot(visible = compareVisibleState) {
+        PanelSlot(
+            visible = compareVisibleState,
+            // 对比面板盖满整屏：从中心缩放，不能从某一个角「甩」进来。
+            transformOrigin = TransformOrigin(0.5f, 0.5f),
+        ) {
             InPlayerCompareOverlay(
                 viewModel = viewModel,
                 compareViewModel = compareViewModel,
@@ -1346,7 +1375,11 @@ fun PlayerScreen(
             )
         }
 
-        PanelSlot(visible = episodePickerVisibleState) {
+        PanelSlot(
+            visible = episodePickerVisibleState,
+            // 选集抽屉贴右侧展开，从右上角推开。
+            transformOrigin = TransformOrigin(1f, 0f),
+        ) {
             EpisodePickerPanel(
                 currentIndex = currentQueueIndex,
                 queueSize = queueSize,
@@ -1652,12 +1685,14 @@ private fun <T> LiveData<T>.observeAsState(): State<T?> {
  *
  * 进场与控件层共用同一条淡入曲线：此前面板是硬切——一帧之内从没有变成整屏卡片，
  * 而控件层是 120ms 淡入，两种节奏叠在一起像两次不同的操作。缩放只有 4%，且过渡结束
- * 就回到 1.0，静态尺寸与命中区域完全不变；原点是右缘（面板都贴右侧展开），放大时
- * 是从卡片根部推开，不是从屏幕正中弹出来。
+ * 就回到 1.0，静态尺寸与命中区域完全不变；[transformOrigin] 由各面板按自己的锚定角给出
+ * （左侧信息面板取左上、右侧选集抽屉取右上、全屏对比取中心），放大时是从卡片根部推开，
+ * 不是从屏幕正中弹出来。
  */
 @Composable
 private fun PanelSlot(
     visible: State<Boolean>,
+    transformOrigin: TransformOrigin,
     content: @Composable () -> Unit,
 ) {
     AnimatedVisibility(
@@ -1666,7 +1701,7 @@ private fun PanelSlot(
             scaleIn(
                 animationSpec = tween(CONTROLS_FADE_IN_MS),
                 initialScale = 0.96f,
-                transformOrigin = TransformOrigin(1f, 0f),
+                transformOrigin = transformOrigin,
             ),
         exit = fadeOut(tween(CONTROLS_FADE_OUT_MS)),
         modifier = Modifier.fillMaxSize(),

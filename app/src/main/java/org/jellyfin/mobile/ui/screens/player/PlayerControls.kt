@@ -283,16 +283,22 @@ fun PlayerControls(
                     awaitFirstDown(requireUnconsumed = false)
                     onUserInteraction()
                     onTouchActiveChanged(true)
-                    // 只等指针全部抬起，不用 waitForUpOrCancellation：后者在「位置变更被
-                    // 其他手势消费」时也会返回，而空白处的拖拽手势恰好会消费位置变更——
-                    // 那样按住滑动的过程中就会被误判成已抬手，自动隐藏计时恢复，控件可能
-                    // 在手势进行到一半时被抽走（拖拽层随之销毁，seek 也不会落地）。
-                    var pressed: Boolean
-                    do {
-                        pressed = awaitPointerEvent().changes.any { it.pressed }
-                    } while (pressed)
-                    onTouchActiveChanged(false)
-                    onUserInteraction()
+                    try {
+                        // 只等指针全部抬起，不用 waitForUpOrCancellation：后者在「位置变更被
+                        // 其他手势消费」时也会返回，而空白处的拖拽手势恰好会消费位置变更——
+                        // 那样按住滑动的过程中就会被误判成已抬手，自动隐藏计时恢复，控件可能
+                        // 在手势进行到一半时被抽走（拖拽层随之销毁，seek 也不会落地）。
+                        var pressed: Boolean
+                        do {
+                            pressed = awaitPointerEvent().changes.any { it.pressed }
+                        } while (pressed)
+                        onUserInteraction()
+                    } finally {
+                        // 控件层可能在被按住期间被移出组合（锁屏 / 进 PiP）而取消本协程，
+                        // 「抬手」分支永远走不到：不复位的话 touchActive 会一直为真，
+                        // 自动隐藏从此全部被抑制。
+                        onTouchActiveChanged(false)
+                    }
                 }
             },
     ) {

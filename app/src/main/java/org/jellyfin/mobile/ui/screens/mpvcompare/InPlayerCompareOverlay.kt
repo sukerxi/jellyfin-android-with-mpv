@@ -112,12 +112,17 @@ fun InPlayerCompareOverlay(
     // Freeze the scene from the frame the user is looking at. The video is paused first so the
     // captured position is the one that is actually on screen, and resumed when the overlay closes
     // - but only if this overlay is what paused it.
+    //
+    // Go through the ViewModel's pause/play rather than Player directly: play() clears the
+    // closedByUser latch that pauseInBackground sets. Calling Player.play() here would resume
+    // playback and then let the next onIsPlayingChanged pause it right back after the app had
+    // been backgrounded while the overlay was open.
     DisposableEffect(Unit) {
         val player = viewModel.playerOrNull
         val wasPlaying = player?.playWhenReady == true
-        player?.pause()
+        viewModel.pause()
         onDispose {
-            if (wasPlaying) viewModel.playerOrNull?.play()
+            if (wasPlaying) viewModel.play()
         }
     }
 
