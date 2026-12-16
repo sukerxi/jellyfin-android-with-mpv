@@ -278,14 +278,14 @@ private fun DetailBody(
             // 卡片直接进来时，这里就是用户唯一能看到这一季有哪些集的地方。
             if (content.seasons.isNotEmpty() || content.episodes.isNotEmpty()) {
                 item(key = "episodes_title") {
-                    // 标题必须带上当前季：单季的剧（库里只入库了「第二季」这种）季选择器
-                    // 被 SeasonRow 隐藏了，只写「剧集」的话，下面一排「第 1 集 / 第 2 集」
-                    // 根本看不出是第几季。多季时与上方 chip 的选中态一致，也不会说错。
+                    // 季信息只在季选择器被隐藏时补进标题：单季的剧（库里只入库了「第二季」这种）
+                    // 没有 chip，只写「剧集」看不出是第几季。多季时上方 chip 已经把选中项写出来了，
+                    // 标题再拼一遍（尤其是「特别篇」这种不带季号的）只会像两份重复的标签。
                     val selectedSeason = content.seasons.firstOrNull { it.id == content.selectedSeasonId }
-                    val seasonLabel = if (selectedSeason != null) {
-                        seasonTitle(selectedSeason).takeIf { it.isNotBlank() }
-                    } else {
+                    val seasonLabel = if (content.seasons.size > 1 || selectedSeason == null) {
                         null
+                    } else {
+                        seasonTitle(selectedSeason).takeIf { it.isNotBlank() }
                     }
                     SectionTitle(
                         text = listOfNotNull(
