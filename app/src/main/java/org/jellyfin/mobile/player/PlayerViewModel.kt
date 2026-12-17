@@ -127,8 +127,19 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
     val notificationHelper: PlayerNotificationHelper by lazy { PlayerNotificationHelper(this) }
 
     // Media source handling
-    private val trackSelector = DefaultTrackSelector(getApplication())
-    val trackSelectionHelper = TrackSelectionHelper(this, trackSelector,appPreferences)
+    /**
+     * 当前 ExoPlayer 实例所用的 TrackSelector。
+     *
+     * 不能跨播放器复用：TrackSelector 与单个播放器绑定，`TrackSelector.init` 要求 listener 为空
+     * （即上一次 `release()` 已执行）。media3 的 `release()` 默认只等 500ms，超时后旧播放器的
+     * `releaseInternal`（里面才会调用 `trackSelector.release()`）尚未执行；这时若复用同一个
+     * selector 构建新播放器，会在构造 ExoPlayerImplInternal 时直接抛无消息的
+     * IllegalStateException（`TrackSelector.init` 的 checkState）。每次建播放器都新建一个，
+     * 旧播放器稍后自己释放旧 selector，互不影响。
+     */
+    var trackSelector: DefaultTrackSelector = DefaultTrackSelector(getApplication())
+        private set
+    val trackSelectionHelper = TrackSelectionHelper(this, appPreferences)
     val queueManager = QueueManager(this)
     val mediaSourceOrNull: JellyfinMediaSource?
         get() = queueManager.getCurrentMediaSourceOrNull()
@@ -462,9 +473,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
     private fun buildExoPlayer(analyticsCollector: AnalyticsCollector): ExoPlayer {
         val application: Application = getApplication()
         val renderersFactory = buildRenderersFactory(fallbackPreferExtensionRenderers)
+        // 每次构建都用新的 selector（原因见 [trackSelector]），并先发布到字段上，
+        // 让构造/起播期间的回调（onPlayerStateChanged → selectInitialTracks）拿到的是新实例。
+        val selector = DefaultTrackSelector(application)
+        trackSelector = selector
         val player = ExoPlayer.Builder(application, renderersFactory, get())
             .setUsePlatformDiagnostics(false)
-            .setTrackSelector(trackSelector)
+            .setTrackSelector(selector)
             .setAnalyticsCollector(analyticsCollector)
             .setLoadControl(buildLoadControl())
             .setWakeMode(C.WAKE_MODE_NETWORK)

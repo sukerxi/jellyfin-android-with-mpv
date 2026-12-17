@@ -16,9 +16,12 @@ import org.jellyfin.sdk.model.api.SubtitleDeliveryMethod
 
 class TrackSelectionHelper(
     private val viewModel: PlayerViewModel,
-    private val trackSelector: DefaultTrackSelector,
     private val appPreferences: AppPreferences,
 ) {
+    // 每个 ExoPlayer 有自己的 selector（见 PlayerViewModel.trackSelector），始终取当前播放器那个。
+    private val trackSelector: DefaultTrackSelector
+        get() = viewModel.trackSelector
+
     private val mediaSourceOrNull: JellyfinMediaSource?
         get() = viewModel.mediaSourceOrNull
 
