@@ -5,7 +5,7 @@ android-minSdk = "26"
 android-targetSdk = "36"
 
 # Plugins
-android-plugin = "9.4.0"
+android-plugin = "9.4.1"
 kotlin = "2.4.20"
 kotlin-ksp = "2.3.12"
 detekt = "1.23.8"
@@ -41,7 +41,7 @@ androidx-datastore = "1.2.1"
 
 # Network
 jellyfin-sdk = "1.8.12"
-coil = "3.6.2"
+coil = "3.6.3"
 
 # Media
 androidx-media = "1.8.0"

@@ -1,3 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    </resources>
+    <plurals name="connection_error_prefix">
+        <item quantity="one">ਇਨਪੁਟ ਲਈ %d ਉਮੀਦਵਾਰ ਦੀ ਕੋਸ਼ਿਸ਼ ਕੀਤੀ, ਸਫਲਤਾ ਤੋਂ ਬਿਨਾਂ।</item>
+    </plurals>
+    <plurals name="download_remove_title">
+        <item quantity="one">Eemalda allalaadimine</item>
+    </plurals>
+    <plurals name="download_remove_description">
+        <item quantity="one">Kas soovid eemaldada \"%2$s\" oma allalaadimistest?</item>
+    </plurals>
+</resources>

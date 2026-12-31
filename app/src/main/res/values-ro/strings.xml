@@ -155,8 +155,6 @@
     <string name="download_remove_keep_local">Păstrați fișierele locale</string>
     <plurals name="download_remove_description">
         <item quantity="one">Doriți să eliminați %1$s din descărcări?</item>
-        <item quantity="few"/>
-        <item quantity="other"/>
     </plurals>
     <string name="download_incomplete">Descărcarea incompletă</string>
     <string name="download_settings_dialog_title">Alegeți locația de descărcare</string>

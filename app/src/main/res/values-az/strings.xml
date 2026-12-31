@@ -151,7 +151,6 @@
     <string name="download_remove_keep_local">Lokal fayl(lar)ı saxla</string>
     <plurals name="download_remove_description">
         <item quantity="one">%1$s elementini yükləmələrdən silmək istəyirsiniz?</item>
-        <item quantity="other"/>
     </plurals>
     <string name="download_incomplete">Yükləmə tamamlanmadı</string>
     <string name="download_settings_dialog_title">Yükləmə yerini seç</string>
